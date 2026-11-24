@@ -993,7 +993,7 @@
   "Onedrive Sharelink": {
     "disable_disk_usage": "Disable disk usage",
     "enable_direct_upload": "Enable direct upload",
-    "enable_direct_upload-tips": "Allow uploading directly to OneDrive without going through OpenList",
+    "enable_direct_upload-tips": "Allow uploading directly to OneDrive without going through Gofile",
     "password": "Password",
     "root_folder_path": "Root folder path",
     "url": "Url"
@@ -1066,6 +1066,15 @@
     "share_id": "Share id",
     "share_pwd": "Share pwd",
     "use_transcoding_address": "Use transcoding address"
+  },
+  "Pixeldrain": {
+    "api_key": "API Key",
+    "mode": "Mode",
+    "modes": {
+      "auto": "Auto",
+      "filesystem": "Filesystem (paid)",
+      "free": "Free (file/list)"
+    }
   },
   "ProtonDrive": {
     "chunk_size": "Chunk size",
@@ -1687,7 +1696,12 @@
     "Strm": {},
     "Teambition": {},
     "Teldrive": {},
-    "Terabox": {},
+    "Terabox": {
+      "qr_login": "Scan the QR code with the TeraBox app, then confirm the login on the phone. This page checks automatically and closes by itself once the login succeeds.",
+      "qr_login_title": "TeraBox QR login",
+      "qr_checking": "Checking for confirmation in the TeraBox app…",
+      "qr_refreshed": "The previous QR code expired and a new one was issued. Scan the new code."
+    },
     "Thunder": {},
     "ThunderBrowser": {},
     "ThunderBrowserExpert": {},
@@ -1767,10 +1781,11 @@
     "Onedrive": "Onedrive",
     "Onedrive Sharelink": "Onedrive Sharelink",
     "OnedriveAPP": "OnedriveAPP",
-    "OpenList": "OpenList",
-    "OpenListShare": "OpenListShare",
+  "OpenList": "Gofile",
+  "OpenListShare": "GofileShare",
     "PikPak": "PikPak",
     "PikPakShare": "PikPakShare",
+    "Pixeldrain": "Pixeldrain",
     "ProtonDrive": "ProtonDrive",
     "Quark": "Quark",
     "QuarkOpen": "QuarkOpen",
