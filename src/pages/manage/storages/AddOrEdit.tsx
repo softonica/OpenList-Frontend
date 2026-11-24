@@ -187,13 +187,16 @@ const AddOrEdit = () => {
         const fresh = parseQrError(msg)
         if (fresh) {
           outcome = "refreshed"
+          // The server keeps the same QR session across save windows; a toast
+          // is only warranted when the session (uuid) truly changed.
+          const renewed = fresh.state.uuid !== qr.state.uuid
           setQrLogin(fresh)
           setAddition("qrcode_state", fresh.state)
           if (resp.data?.id) {
             setCreatedId(resp.data.id)
           }
           setQrStatus("scan")
-          if (qrLoopActive && !qrDisposed) {
+          if (renewed && qrLoopActive && !qrDisposed) {
             notify.info(t("drivers.config.Terabox.qr_refreshed"))
           }
           if (qrLoopActive) {
