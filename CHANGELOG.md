@@ -31,6 +31,12 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Changed
 
+- **Suite test `pnpm test` diperluas untuk logika UI file manager** —
+  menambahkan 6 file test baru (`drag-selection-state.test.js`,
+  `history-snapshot.test.js`, `request-sequence.test.js`,
+  `key-state.test.js`, `single-flight.test.js`, `key-event.test.js`, total 57
+  test termasuk simulasi DOM via `jsdom`) ke script `test` di `package.json`.
+
 - **Update upstream OpenList Frontend v4.2.4 → v4.2.9** — 98 commit upstream
   diterapkan di atas branch lokal (fast-forward ke tag `v4.2.9`, lalu mod
   lokal di-rebase di atasnya). Semua mod lokal tetap utuh: branding Gofile,
@@ -59,6 +65,37 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
   hanya dihapus setelah upload sukses; upload gagal → file tersimpan.
 
 ### Fixed
+
+- **Stabilitas seleksi drag, klik item, dan pelepasan drag di luar viewport** —
+  `drag-selection-state.ts` mengelola state drag dengan TTL 300ms dan
+  listener reset otomatis pada `mouseup`, `pointercancel`, `touchend`,
+  `touchcancel`, `blur`, dan `visibilitychange`, lalu dihubungkan ke
+  `folder/helper.ts`, `ListItem.tsx`, `GridItem.tsx`, dan `ImageItem.tsx`.
+  Melepas mouse di luar jendela browser tidak lagi membuat mode drag
+  nyangkut atau mengunci klik item/navigasi.
+- **Race condition navigasi folder & layar error palsu saat Back** —
+  `history.ts`, `usePath.ts`, dan `store/obj.ts` kini memakai token urutan
+  request (`request-sequence.ts`) agar respons fetch lama tidak menimpa
+  folder aktif, mensanitasi snapshot `HistoryObj` (membersihkan `err` dan
+  seleksi lama via `history-snapshot.ts`), serta membatasi cache riwayat ke
+  30 entri LRU.
+- **Tombol modifier nyangkut (`Shift`/`Ctrl`) & sisa seleksi mode checkbox** —
+  `key-event.ts` (via helper `key-state.ts`) membersihkan daftar tombol
+  tertekan saat jendela kehilangan fokus (`blur`) atau tab tersembunyi
+  (`visibilitychange`), dan `toggleCheckbox()` mereset seleksi aktif saat
+  mode checkbox dinyalakan.
+- **Polling status job di toolbar kanan tidak menumpuk** — `Right.tsx`
+  membungkus request polling dengan `createSingleFlight` (`single-flight.ts`)
+  agar tidak ada request paralel tumpang tindih saat server lambat merespons.
+- **Submenu context menu, drawer pengaturan lokal, search & modal lebih stabil** —
+  memperbaiki submenu `context-menu.tsx` agar statis tanpa kebocoran
+  reaktivitas, menonaktifkan scroll-locking bermasalah di `LocalSettings.tsx`,
+  `Search.tsx`, `ModalWrapper.tsx`, `BatchRename.tsx`, serta merapikan
+  `FolderTree.tsx`.
+- **Perbaikan reaktivitas, cleanup effect, dan bug komponen di 9 modul** —
+  pembersihan listener, memo/effect, dan perilaku UI pada `Images.tsx`,
+  `Header.tsx`, `Nav.tsx`, `Download.tsx`, `DetailSidebar.tsx`, `store/obj.ts`,
+  `video_box.tsx`, `audio.tsx`, dan `useTitle.ts`.
 
 - **Popup QR login Terabox kini aktif dan memberi feedback langsung** —
   selama popup terbuka, frontend mengulang request save/poll secara
