@@ -1,6 +1,12 @@
 import { shouldKeepState, ObjStore, objStore, State } from "~/store/obj"
 import { getGlobalPage, setGlobalPage } from "~/hooks"
 import { encodePath } from "~/utils"
+import {
+  getLruHistory,
+  sanitizeHistoryObj,
+  setLruHistory,
+} from "~/utils/history-snapshot"
+import { createRequestSequence } from "~/utils/request-sequence"
 
 interface History {
   obj: object
@@ -9,6 +15,12 @@ interface History {
 }
 
 export const HistoryMap = new Map<string, History>()
+
+const recoverSequence = createRequestSequence()
+
+export const cancelRecovery = () => {
+  recoverSequence.cancel()
+}
 
 const waitForNextFrame = () => {
   return new Promise((resolve) => setTimeout(resolve))
@@ -20,34 +32,40 @@ export const getHistoryKey = (path: string, page?: number) => {
 }
 
 export const recordHistory = (path: string, page?: number) => {
-  const obj = JSON.parse(JSON.stringify(objStore))
   if (
     ![State.FetchingMore, State.Folder, State.File].includes(objStore.state)
   ) {
     return
   }
-  if (objStore.state === State.FetchingMore) {
-    obj.state = State.Folder
-  }
+  const obj = sanitizeHistoryObj(objStore, State.FetchingMore, State.Folder)
   const key = getHistoryKey(path, page)
   const history = {
     obj,
     page: page ?? getGlobalPage(),
     scroll: window.scrollY,
   }
-  HistoryMap.set(key, history)
+  setLruHistory(HistoryMap, key, history)
   console.log(`record history: [${key}]`)
 }
 
 export const recoverHistory = async (path: string, page?: number) => {
+  const token = recoverSequence.next()
   const key = getHistoryKey(path, page)
-  const history = HistoryMap.get(key)
-  if (!history) return
+  const history = getLruHistory(HistoryMap, key)
+  if (!history || !recoverSequence.isCurrent(token)) return
   setGlobalPage(history.page)
   shouldKeepState() || ObjStore.setState(State.Initial)
   await waitForNextFrame()
-  ObjStore.set(JSON.parse(JSON.stringify(history.obj)))
+  if (!recoverSequence.isCurrent(token)) return
+  ObjStore.set(
+    sanitizeHistoryObj(
+      history.obj as typeof objStore,
+      State.FetchingMore,
+      State.Folder,
+    ),
+  )
   await waitForNextFrame()
+  if (!recoverSequence.isCurrent(token)) return
   window.scroll({ top: history.scroll })
 }
 
@@ -57,6 +75,7 @@ export const hasHistory = (path: string, page?: number) => {
 }
 
 export const clearHistory = (path: string, page?: number) => {
+  cancelRecovery()
   const key = getHistoryKey(path, page)
   if (hasHistory(path, page)) {
     HistoryMap.delete(key)

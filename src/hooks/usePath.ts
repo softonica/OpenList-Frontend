@@ -9,6 +9,7 @@ import {
   getHistoryKey,
   hasHistory,
   recoverHistory,
+  cancelRecovery,
   clearHistory,
   me,
   shouldKeepState,
@@ -103,6 +104,7 @@ export const usePath = () => {
     rp?: boolean,
     force?: boolean,
   ) => {
+    cancelRecovery()
     cancelObj?.()
     cancelList?.()
     retry_pass = rp ?? false

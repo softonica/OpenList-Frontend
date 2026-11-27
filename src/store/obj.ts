@@ -216,7 +216,13 @@ const [_checkboxOpen, setCheckboxOpen] = createStorageSignal<string>(
 export const checkboxOpen = () => _checkboxOpen() === "true"
 
 export const toggleCheckbox = () => {
-  setCheckboxOpen(checkboxOpen() ? "false" : "true")
+  const next = !checkboxOpen()
+  if (next) {
+    selectAll(false)
+    lastChecked.start = -1
+    lastChecked.end = -1
+  }
+  setCheckboxOpen(next ? "true" : "false")
 }
 
 export { objStore }
