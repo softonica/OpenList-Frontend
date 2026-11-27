@@ -2,7 +2,7 @@ import "aplayer/dist/APlayer.min.css"
 import "./audio.css"
 import APlayer from "aplayer"
 import { Box } from "@hope-ui/solid"
-import { onCleanup, onMount } from "solid-js"
+import { getOwner, onCleanup, onMount, runWithOwner } from "solid-js"
 import { useLink, useRouter, useTitle } from "~/hooks"
 import { getMainColor, getSetting, getSettingBool, objStore } from "~/store"
 import { ObjType, StoreObj } from "~/types"
@@ -61,6 +61,7 @@ const Preview = () => {
     }
     return audio
   }
+  const owner = getOwner()
   onMount(() => {
     ap = new APlayer({
       container: document.querySelector("#audio-player"),
@@ -119,7 +120,11 @@ const Preview = () => {
       }
       ap.on("play", () => {
         const current = ap.list.audios[ap.list.index]
-        useTitle(current.name)
+        if (owner) {
+          runWithOwner(owner, () => useTitle(current.name))
+        } else {
+          useTitle(current.name)
+        }
         navigator.mediaSession.metadata = new MediaMetadata({
           title: current.name,
           artist: current.artist === "Unknown" ? undefined : current.artist,

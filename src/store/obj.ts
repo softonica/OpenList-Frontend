@@ -1,6 +1,6 @@
 import naturalSort from "typescript-natural-sort"
 import { cookieStorage, createStorageSignal } from "@solid-primitives/storage"
-import { createMemo, createSignal } from "solid-js"
+import { createEffect, createMemo, createRoot, createSignal } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { Obj, ObjType, StoreObj } from "~/types"
 import { bus, log } from "~/utils"
@@ -33,12 +33,83 @@ const initialObjStore = {
   state: State.Initial,
   err: "",
 }
-const [objStore, setObjStore] = createStore<
-  typeof initialObjStore & {
-    write?: boolean
-    write_content_bypass?: boolean
+
+export type OrderBy = "name" | "size" | "modified"
+export type LayoutType = "list" | "grid" | "image"
+
+const layoutRecord: Record<string, LayoutType> = (() => {
+  try {
+    return JSON.parse(localStorage.getItem("layoutRecord") || "{}")
+  } catch (e) {
+    return {}
   }
->(initialObjStore)
+})()
+
+const {
+  objStore,
+  setObjStore,
+  selectedNum,
+  pathname,
+  setPathname,
+  _layout,
+  _setLayout,
+  _checkboxOpen,
+  setCheckboxOpen,
+  _password,
+  _setPassword,
+  uploadConfig,
+  setUploadConfig,
+  shouldKeepState,
+  setShouldKeepState,
+} = createRoot(() => {
+  const [objStore, setObjStore] = createStore<
+    typeof initialObjStore & {
+      write?: boolean
+      write_content_bypass?: boolean
+    }
+  >(initialObjStore)
+  const selectedNum = createMemo(
+    () => objStore.objs.filter((obj) => obj.selected).length,
+  )
+  const [pathname, setPathname] = createSignal<string>(location.pathname)
+  const [_layout, _setLayout] = createSignal<LayoutType>(
+    layoutRecord[location.pathname] || local["global_default_layout"],
+  )
+  createEffect(() => {
+    _setLayout(layoutRecord[pathname()] || local["global_default_layout"])
+  })
+  const [_checkboxOpen, setCheckboxOpen] = createStorageSignal<string>(
+    "checkbox-open",
+    "false",
+  )
+  const [_password, _setPassword] = createSignal<string>(
+    cookieStorage.getItem("browser-password") || "",
+  )
+  const [uploadConfig, setUploadConfig] = createStore({
+    asTask: false,
+    overwrite: false,
+    rapid: true,
+  })
+  const [shouldKeepState, setShouldKeepState] = createSignal(false)
+
+  return {
+    objStore,
+    setObjStore,
+    selectedNum,
+    pathname,
+    setPathname,
+    _layout,
+    _setLayout,
+    _checkboxOpen,
+    setCheckboxOpen,
+    _password,
+    _setPassword,
+    uploadConfig,
+    setUploadConfig,
+    shouldKeepState,
+    setShouldKeepState,
+  }
+})
 
 const setObjs = (objs: Obj[]) => {
   lastChecked.start = -1
@@ -85,8 +156,6 @@ export const ObjStore = {
     setObjStore("direct_upload_tools", tools),
   setErr: (err: string) => setObjStore("err", err),
 }
-
-export type OrderBy = "name" | "size" | "modified"
 
 export const sortObjs = (orderBy: OrderBy, reverse?: boolean) => {
   log("sort:", orderBy, reverse)
@@ -183,37 +252,14 @@ export const isIndeterminate = () => {
   return selectedNum() > 0 && selectedNum() < objStore.objs.length
 }
 
-const selectedNum = createMemo(() => selectedObjs().length)
-
-export type LayoutType = "list" | "grid" | "image"
-const [pathname, setPathname] = createSignal<string>(location.pathname)
-const layoutRecord: Record<string, LayoutType> = (() => {
-  try {
-    return JSON.parse(localStorage.getItem("layoutRecord") || "{}")
-  } catch (e) {
-    return {}
-  }
-})()
-
 bus.on("pathname", (p) => setPathname(p))
-const [_layout, _setLayout] = createSignal<LayoutType>(
-  layoutRecord[pathname()] || local["global_default_layout"],
-)
-export const layout = () => {
-  const layout = layoutRecord[pathname()]
-  _setLayout(layout || local["global_default_layout"])
-  return _layout()
-}
+export const layout = () => _layout()
 export const setLayout = (layout: LayoutType) => {
   layoutRecord[pathname()] = layout
   localStorage.setItem("layoutRecord", JSON.stringify(layoutRecord))
   _setLayout(layout)
 }
 
-const [_checkboxOpen, setCheckboxOpen] = createStorageSignal<string>(
-  "checkbox-open",
-  "false",
-)
 export const checkboxOpen = () => _checkboxOpen() === "true"
 
 export const toggleCheckbox = () => {
@@ -228,9 +274,6 @@ export const toggleCheckbox = () => {
 
 export { objStore }
 // browser password
-const [_password, _setPassword] = createSignal<string>(
-  cookieStorage.getItem("browser-password") || "",
-)
 export { _password as password }
 export const setPassword = (password: string) => {
   _setPassword(password)
@@ -283,10 +326,4 @@ export const smartCountMsg = (filterType?: ObjType) => {
     : countMsg(filterType)
 }
 
-export const [uploadConfig, setUploadConfig] = createStore({
-  asTask: false,
-  overwrite: false,
-  rapid: true,
-})
-
-export const [shouldKeepState, setShouldKeepState] = createSignal(false)
+export { uploadConfig, setUploadConfig, shouldKeepState, setShouldKeepState }

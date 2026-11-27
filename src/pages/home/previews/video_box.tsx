@@ -9,7 +9,14 @@ import {
   Icon,
   IconButton,
 } from "@hope-ui/solid"
-import { For, JSXElement, createSignal, createMemo, Show } from "solid-js"
+import {
+  For,
+  JSXElement,
+  createEffect,
+  createSignal,
+  createMemo,
+  Show,
+} from "solid-js"
 import { useRouter, useLink, useT, usePath, getGlobalPage } from "~/hooks"
 import { getPagination, objStore, setShouldKeepState } from "~/store"
 import { ObjType } from "~/types"
@@ -144,39 +151,42 @@ export const VideoBox = (props: {
   const { handleFolder } = usePath()
   const [videoName, setVideoName] = createSignal("")
   const videos = createMemo(() => {
-    let isLoadMore = true,
-      isLast = false
-    const videos = objStore.objs.filter((obj) => {
-      if (obj.type !== ObjType.VIDEO) return false
-      if (obj.name === objStore.obj.name) {
-        isLoadMore = false
-        isLast = true
-        setVideoName(obj.name)
-      } else isLast = false
-      return true
-    })
-    if (isLast) {
-      isLoadMore = getPagination().type !== "all"
+    const list = objStore.objs.filter((obj) => obj.type === ObjType.VIDEO)
+    if (
+      objStore.obj.name &&
+      !pathname().endsWith(objStore.obj.name) &&
+      !list.some((obj) => obj.name === objStore.obj.name)
+    ) {
+      return [...list, objStore.obj]
     }
-    if (isLoadMore) {
-      let path = pathname()
-      if (!path.endsWith(objStore.obj.name)) {
-        // 单文件分享
-        videos.push(objStore.obj)
-        setVideoName(objStore.obj.name)
-        return videos
-      }
-      const append = objStore.objs.length > 0
-      handleFolder(
-        pathDir(path),
-        getGlobalPage() + (append ? 1 : 0),
-        undefined,
-        append,
-        false,
-        true,
-      )
+    return list
+  })
+  let lastLoadMoreKey = ""
+  createEffect(() => {
+    const list = videos()
+    const currentName = objStore.obj.name
+    const path = pathname()
+    const matchIndex = list.findIndex((obj) => obj.name === currentName)
+    if (matchIndex !== -1) {
+      setVideoName(currentName)
     }
-    return videos
+    const isLast = matchIndex !== -1 && matchIndex === list.length - 1
+    const shouldLoadMore =
+      matchIndex === -1 || (isLast && getPagination().type !== "all")
+    if (!shouldLoadMore || !currentName || !path.endsWith(currentName)) {
+      return
+    }
+    const append = objStore.objs.length > 0
+    if (append && objStore.objs.length >= objStore.total) {
+      return
+    }
+    const nextPage = getGlobalPage() + (append ? 1 : 0)
+    const loadKey = `${pathDir(path)}:${nextPage}:${append}`
+    if (lastLoadMoreKey === loadKey) {
+      return
+    }
+    lastLoadMoreKey = loadKey
+    handleFolder(pathDir(path), nextPage, undefined, append, false, true)
   })
   const t = useT()
   let autoNext = localStorage.getItem("video_auto_next")

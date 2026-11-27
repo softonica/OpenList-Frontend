@@ -16,9 +16,13 @@ const ImageLayout = (props: { images: StoreObj[] }) => {
       templateColumns="repeat(auto-fill, minmax(100px,1fr))"
       class="image-folders"
     >
-      <For each={objStore.objs.filter((obj) => obj.is_dir)}>
+      <For each={objStore.objs}>
         {(obj, i) => {
-          return <GridItem obj={obj} index={i()} />
+          return (
+            <Show when={obj.is_dir}>
+              <GridItem obj={obj} index={i()} />
+            </Show>
+          )
         }}
       </For>
     </Grid>

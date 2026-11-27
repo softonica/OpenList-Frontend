@@ -66,7 +66,8 @@ export const PackageDownloadModal = () => {
   const t = useT()
   const handler = (name: string) => {
     if (name === "package_download") {
-      if (!getSettingBool("package_download")) return
+      if (!UserMethods.is_admin(me()) && !getSettingBool("package_download"))
+        return
       onOpen()
     }
   }
@@ -76,11 +77,15 @@ export const PackageDownloadModal = () => {
   })
   const { isOpen, onOpen, onClose } = createDisclosure()
   const [show, setShow] = createSignal("pre_tips")
+  const handleClose = () => {
+    setShow("pre_tips")
+    onClose()
+  }
   return (
     <Modal
       blockScrollOnMount={false}
       opened={isOpen()}
-      onClose={onClose}
+      onClose={handleClose}
       closeOnOverlayClick={false}
       closeOnEsc={false}
       // size={{
@@ -94,13 +99,13 @@ export const PackageDownloadModal = () => {
         <Suspense fallback={<FullLoading />}>
           <Show
             when={show() === "pre_tips"}
-            fallback={<PackageDownload onClose={onClose} />}
+            fallback={<PackageDownload onClose={handleClose} />}
           >
             <ModalBody>
               <p>{t("home.toolbar.pre_package_download-tips")}</p>
             </ModalBody>
             <ModalFooter display="flex" gap="$2">
-              <Button onClick={onClose} colorScheme="neutral">
+              <Button onClick={handleClose} colorScheme="neutral">
                 {t("global.cancel")}
               </Button>
               <Button

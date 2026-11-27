@@ -22,7 +22,7 @@ import { Layout } from "./layout"
 import { isMac } from "~/utils/compatibility"
 
 export const Header = (props: { flush?: boolean } = {}) => {
-  const { pathname } = useRouter()
+  const { pathname, isShare } = useRouter()
   // 媒体库页面有自己的视图切换，文件列表的布局切换对这里无意义
   const isMediaPage = () => pathname().startsWith("/@media")
   const logos = getSetting("logo").split("\n")
@@ -42,7 +42,7 @@ export const Header = (props: { flush?: boolean } = {}) => {
       px="calc(2% + 0.5rem)"
       py="$2"
       w="$full"
-      justifyContent="space-between"
+      justifyContent={isShare() ? "center" : "space-between"}
     >
       <HStack class="header-left" h="44px" spacing="$2">
         <Show when={mediaEnabled()}>
@@ -50,44 +50,46 @@ export const Header = (props: { flush?: boolean } = {}) => {
         </Show>
         <Image src={logo()!} h="$full" w="auto" fallback={<CenterLoading />} />
       </HStack>
-      <HStack class="header-right" spacing="$2">
-        <Show when={objStore.state === State.Folder}>
-          <Show when={getSetting("search_index") !== "none"}>
-            <HStack
-              bg="$neutral4"
-              w="$32"
-              p="$1"
-              rounded="$md"
-              justifyContent="space-between"
-              border="2px solid transparent"
-              cursor="pointer"
-              color={getMainColor()}
-              bgColor={changeColor(getMainColor(), { alpha: 0.15 })}
-              _hover={{
-                bgColor: changeColor(getMainColor(), { alpha: 0.2 }),
-              }}
-              onClick={() => {
-                bus.emit("tool", "search")
-              }}
-            >
-              <Icon as={BsSearch} />
-              <HStack>
-                {isMac ? <Kbd>Cmd</Kbd> : <Kbd>Ctrl</Kbd>}
-                <Kbd>K</Kbd>
+      <Show when={!isShare()}>
+        <HStack class="header-right" spacing="$2">
+          <Show when={objStore.state === State.Folder}>
+            <Show when={getSetting("search_index") !== "none"}>
+              <HStack
+                bg="$neutral4"
+                w="$32"
+                p="$1"
+                rounded="$md"
+                justifyContent="space-between"
+                border="2px solid transparent"
+                cursor="pointer"
+                color={getMainColor()}
+                bgColor={changeColor(getMainColor(), { alpha: 0.15 })}
+                _hover={{
+                  bgColor: changeColor(getMainColor(), { alpha: 0.2 }),
+                }}
+                onClick={() => {
+                  bus.emit("tool", "search")
+                }}
+              >
+                <Icon as={BsSearch} />
+                <HStack>
+                  {isMac ? <Kbd>Cmd</Kbd> : <Kbd>Ctrl</Kbd>}
+                  <Kbd>K</Kbd>
+                </HStack>
               </HStack>
-            </HStack>
+            </Show>
+            <Show when={!isMediaPage()}>
+              <Layout />
+            </Show>
           </Show>
-          <Show when={!isMediaPage()}>
-            <Layout />
-          </Show>
-        </Show>
-      </HStack>
+        </HStack>
+      </Show>
     </HStack>
   )
 
   return (
     <Center
-      {...stickyProps}
+      {...stickyProps()}
       bgColor="$background"
       class="header"
       w="$full"

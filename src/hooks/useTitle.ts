@@ -30,7 +30,7 @@ const useTitle = (title: string | (() => string)) => {
   onCleanup(() => {
     // document.title = pre;
     delete effects[cid]
-    for (const key in valids) {
+    for (const key of valids) {
       effects[key] = true
     }
   })
