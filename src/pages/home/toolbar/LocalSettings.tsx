@@ -137,7 +137,12 @@ export const LocalSettings = () => {
     bus.off("tool", handler)
   })
   return (
-    <Drawer opened={isOpen()} placement="right" onClose={onClose}>
+    <Drawer
+      blockScrollOnMount={false}
+      opened={isOpen()}
+      placement="right"
+      onClose={onClose}
+    >
       <DrawerOverlay />
       <DrawerContent>
         <DrawerCloseButton />

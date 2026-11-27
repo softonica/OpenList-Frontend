@@ -3,7 +3,7 @@ import { useCopyLink, useDownload, useLink, useRouter, useT } from "~/hooks"
 import "solid-contextmenu/dist/style.css"
 import { HStack, Icon, Text, useColorMode, Image } from "@hope-ui/solid"
 import { operations } from "../toolbar/operations"
-import { createMemo, For, Show } from "solid-js"
+import { createMemo, For } from "solid-js"
 import { bus, convertURL, notify, pathJoin, torrentParse } from "~/utils"
 import { ObjType, UserMethods } from "~/types"
 import {
@@ -62,21 +62,22 @@ export const ContextMenu = () => {
       theme={colorMode() !== "dark" ? "light" : "dark"}
       style="z-index: var(--hope-zIndices-popover)"
     >
-      <Show when={openWithPreviews().length > 0}>
-        <Submenu label={<ItemContent name="open_with" />}>
-          <For each={openWithPreviews()}>
-            {(preview) => (
-              <Item
-                onClick={({ props }) => {
-                  to(`${pushHref(props.name)}?preview=${preview.key}`)
-                }}
-              >
-                {preview.name}
-              </Item>
-            )}
-          </For>
-        </Submenu>
-      </Show>
+      <Submenu
+        hidden={() => openWithPreviews().length === 0}
+        label={<ItemContent name="open_with" />}
+      >
+        <For each={openWithPreviews()}>
+          {(preview) => (
+            <Item
+              onClick={({ props }) => {
+                to(`${pushHref(props.name)}?preview=${preview.key}`)
+              }}
+            >
+              {preview.name}
+            </Item>
+          )}
+        </For>
+      </Submenu>
       <For each={["rename", "move", "copy", "delete"] as const}>
         {(name) => (
           <Item
@@ -172,105 +173,106 @@ export const ContextMenu = () => {
       >
         <ItemContent name="offline_download_torrent" />
       </Item>
-      <Show when={oneChecked()}>
-        <Item
-          onClick={({ props }) => {
-            if (props.is_dir) {
-              copySelectedPreviewPage()
-            } else {
-              copySelectedRawLink(true)
-            }
-          }}
-        >
-          <ItemContent name="copy_link" />
-        </Item>
-        <Item
-          onClick={({ props }) => {
-            if (props.is_dir) {
-              if (!canPackageDownload()) {
-                notify.warning(t("home.toolbar.package_download_disabled"))
-                return
-              }
-              bus.emit("tool", "package_download")
-            } else {
-              batchDownloadSelected()
-            }
-          }}
-        >
-          <ItemContent name="download" />
-        </Item>
-        <Submenu
-          hidden={({ props }) => {
-            return props.type !== ObjType.VIDEO
-          }}
-          label={
-            <HStack spacing="$2">
-              <Icon
-                as={BsPlayCircleFill}
-                boxSize="$7"
-                p="$0_5"
-                color="$info9"
-              />
-              <Text>{t("home.preview.play_with")}</Text>
-            </HStack>
+      <Item
+        hidden={() => !oneChecked()}
+        onClick={({ props }) => {
+          if (props.is_dir) {
+            copySelectedPreviewPage()
+          } else {
+            copySelectedRawLink(true)
           }
-        >
-          <For each={players}>
-            {(player) => (
-              <Item
-                onClick={({ props }) => {
-                  const href = convertURL(player.scheme, {
-                    raw_url: "",
-                    name: props.name,
-                    d_url: rawLink(props, true),
-                  })
-                  window.open(href, "_self")
-                }}
-              >
-                <HStack spacing="$2">
-                  <Image
-                    m="0 auto"
-                    boxSize="$7"
-                    src={`${window.__dynamic_base__}/images/${player.icon}.webp`}
-                  />
-                  <Text>{player.name}</Text>
-                </HStack>
-              </Item>
-            )}
-          </For>
-        </Submenu>
-      </Show>
-      <Show when={!oneChecked() && haveSelected()}>
-        <Submenu label={<ItemContent name="copy_link" />}>
-          <Item onClick={copySelectedPreviewPage}>
-            {t("home.toolbar.preview_page")}
-          </Item>
-          <Item onClick={() => copySelectedRawLink()}>
-            {t("home.toolbar.down_link")}
-          </Item>
-          <Item onClick={() => copySelectedRawLink(true)}>
-            {t("home.toolbar.encode_down_link")}
-          </Item>
-        </Submenu>
-        <Submenu label={<ItemContent name="download" />}>
-          <Item onClick={batchDownloadSelected}>
-            {t("home.toolbar.batch_download")}
-          </Item>
-          <Show
-            when={
-              UserMethods.is_admin(me()) || getSettingBool("package_download")
+        }}
+      >
+        <ItemContent name="copy_link" />
+      </Item>
+      <Item
+        hidden={() => !oneChecked()}
+        onClick={({ props }) => {
+          if (props.is_dir) {
+            if (!canPackageDownload()) {
+              notify.warning(t("home.toolbar.package_download_disabled"))
+              return
             }
-          >
-            <Item onClick={() => bus.emit("tool", "package_download")}>
-              {t("home.toolbar.package_download")}
+            bus.emit("tool", "package_download")
+          } else {
+            batchDownloadSelected()
+          }
+        }}
+      >
+        <ItemContent name="download" />
+      </Item>
+      <Submenu
+        hidden={({ props }) => !oneChecked() || props?.type !== ObjType.VIDEO}
+        label={
+          <HStack spacing="$2">
+            <Icon as={BsPlayCircleFill} boxSize="$7" p="$0_5" color="$info9" />
+            <Text>{t("home.preview.play_with")}</Text>
+          </HStack>
+        }
+      >
+        <For each={players}>
+          {(player) => (
+            <Item
+              onClick={({ props }) => {
+                const href = convertURL(player.scheme, {
+                  raw_url: "",
+                  name: props.name,
+                  d_url: rawLink(props, true),
+                })
+                window.open(href, "_self")
+              }}
+            >
+              <HStack spacing="$2">
+                <Image
+                  m="0 auto"
+                  boxSize="$7"
+                  src={`${window.__dynamic_base__}/images/${player.icon}.webp`}
+                />
+                <Text>{player.name}</Text>
+              </HStack>
             </Item>
-            <Item onClick={playlistDownloadSelected}>
-              {t("home.toolbar.playlist_download")}
-            </Item>
-          </Show>
-          <Item onClick={sendToAria2}>{t("home.toolbar.send_aria2")}</Item>
-        </Submenu>
-      </Show>
+          )}
+        </For>
+      </Submenu>
+      <Submenu
+        hidden={() => oneChecked() || !haveSelected()}
+        label={<ItemContent name="copy_link" />}
+      >
+        <Item onClick={copySelectedPreviewPage}>
+          {t("home.toolbar.preview_page")}
+        </Item>
+        <Item onClick={() => copySelectedRawLink()}>
+          {t("home.toolbar.down_link")}
+        </Item>
+        <Item onClick={() => copySelectedRawLink(true)}>
+          {t("home.toolbar.encode_down_link")}
+        </Item>
+      </Submenu>
+      <Submenu
+        hidden={() => oneChecked() || !haveSelected()}
+        label={<ItemContent name="download" />}
+      >
+        <Item onClick={batchDownloadSelected}>
+          {t("home.toolbar.batch_download")}
+        </Item>
+        <Item
+          hidden={() =>
+            !(UserMethods.is_admin(me()) || getSettingBool("package_download"))
+          }
+          onClick={() => bus.emit("tool", "package_download")}
+        >
+          {t("home.toolbar.package_download")}
+        </Item>
+        <Item
+          hidden={() =>
+            !(UserMethods.is_admin(me()) || getSettingBool("package_download"))
+          }
+          onClick={playlistDownloadSelected}
+        >
+          {t("home.toolbar.playlist_download")}
+        </Item>
+        <Item onClick={sendToAria2}>{t("home.toolbar.send_aria2")}</Item>
+      </Submenu>
     </Menu>
   )
 }

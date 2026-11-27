@@ -33,7 +33,7 @@ import {
   SelectWrapper,
 } from "~/components"
 import { useFetch, usePath, useRouter, useT } from "~/hooks"
-import { getMainColor, me, password } from "~/store"
+import { getMainColor, getSetting, me, password } from "~/store"
 import { SearchNode } from "~/types"
 import {
   bus,
@@ -184,12 +184,14 @@ const Search = () => {
   const t = useT()
   const handler = (name: string) => {
     if (name === "search") {
+      if (getSetting("search_index") === "none") return
       onOpen()
     }
   }
   bus.on("tool", handler)
   const searchEvent = (e: KeyboardEvent) => {
     if ((e.ctrlKey || (isMac && e.metaKey)) && e.key.toLowerCase() === "k") {
+      if (getSetting("search_index") === "none") return
       e.preventDefault()
       onToggle()
     }
@@ -244,7 +246,7 @@ const Search = () => {
   }
   return (
     <Modal
-      // blockScrollOnMount={false}
+      blockScrollOnMount={false}
       opened={isOpen()}
       onClose={onClose}
       closeOnEsc={false}

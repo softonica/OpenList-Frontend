@@ -374,6 +374,7 @@ export const BatchRename = () => {
       </Modal>
 
       <Modal
+        blockScrollOnMount={false}
         size="xl"
         opened={isPreviewModalOpen()}
         onClose={closePreviewModal}

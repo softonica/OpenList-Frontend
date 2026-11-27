@@ -442,7 +442,12 @@ export const FolderChooseInput = (props: {
           <Button onClick={onOpen}>{t("global.choose")}</Button>
         </Show>
       </HStack>
-      <Modal size="xl" opened={isOpen()} onClose={onClose}>
+      <Modal
+        blockScrollOnMount={false}
+        size="xl"
+        opened={isOpen()}
+        onClose={onClose}
+      >
         <ModalOverlay />
         <ModalContent>
           <ModalCloseButton />

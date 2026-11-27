@@ -31,7 +31,7 @@ export const ModalWrapper = (props: {
   const { isOpen, onOpen, onClose } = createDisclosure()
   return (
     <Modal
-      blockScrollOnMount={props.blockScrollOnMount}
+      blockScrollOnMount={props.blockScrollOnMount ?? false}
       opened={isOpen()}
       onClose={onClose}
       closeOnOverlayClick={false}
