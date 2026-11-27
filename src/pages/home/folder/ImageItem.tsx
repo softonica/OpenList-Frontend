@@ -21,8 +21,12 @@ export const ImageItem = (props: { obj: StoreObj; index: number }) => {
   )
   const { show } = useContextMenu({ id: 1 })
   const { rawLink } = useLink()
-  const { openWithDoubleClick, toggleWithClick, restoreSelectionCache } =
-    useSelectWithMouse()
+  const {
+    openWithDoubleClick,
+    toggleWithClick,
+    restoreSelectionCache,
+    isDragSelection,
+  } = useSelectWithMouse()
   return (
     <Motion.div
       initial={{ opacity: 0, scale: 0.9 }}
@@ -94,7 +98,9 @@ export const ImageItem = (props: { obj: StoreObj; index: number }) => {
             on:click={(e: MouseEvent) => {
               if (openWithDoubleClick()) return
               if (e.ctrlKey || e.metaKey || e.shiftKey) return
-              if (!restoreSelectionCache()) return
+              const dragging = isDragSelection(e)
+              restoreSelectionCache()
+              if (dragging) return
               if (toggleWithClick())
                 return selectIndex(props.index, !props.obj.selected)
               bus.emit("gallery", props.obj.name)

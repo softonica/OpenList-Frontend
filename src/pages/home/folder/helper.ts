@@ -13,6 +13,14 @@ import {
   selectIndex,
 } from "~/store"
 import { isMobile } from "~/utils/compatibility"
+import {
+  attachDragResetListeners,
+  beginDrag,
+  endDrag,
+  isDragActive,
+  isDragClick,
+  resetDrag,
+} from "~/utils/drag-selection-state"
 import { StoreObj } from "~/types"
 
 let selectedCache: StoreObj[] | null = null
@@ -27,6 +35,7 @@ export function useSelectWithMouse() {
     haveSelected()
 
   const saveSelectionCache = () => {
+    resetDrag()
     selectedCache = selectedObjs()
   }
 
@@ -38,24 +47,44 @@ export function useSelectWithMouse() {
     return true
   }
 
+  // True when the current interaction is a drag selection, so the following
+  // click must not open the item. Reset on the next mousedown (saveSelectionCache).
+  // This deliberately does not depend on selectedCache: a null cache must never
+  // swallow normal clicks.
+  const isDragSelection = (e?: MouseEvent) => isDragClick(e)
+
   const clearSelectionCache = () => {
     selectedCache = null
   }
 
-  const registerSelectContainer = () => {
+  const registerSelectContainer = (
+    el?: HTMLElement | (() => HTMLElement | undefined),
+  ) => {
     createEffect(() => {
+      const container = typeof el === "function" ? el() : el
       if (!isMouseSupported()) {
-        const area = document.querySelector(".viselect-container")
+        const area = container ?? document.querySelector(".viselect-container")
         area?.addEventListener("mousedown", saveSelectionCache)
-        onCleanup(() =>
-          area?.removeEventListener("mousedown", saveSelectionCache),
+        const cleanupResetListeners = attachDragResetListeners(
+          document,
+          window,
+          {
+            onEnd: () => endDrag(),
+            onCancel: () => endDrag(),
+          },
         )
+        onCleanup(() => {
+          area?.removeEventListener("mousedown", saveSelectionCache)
+          cleanupResetListeners()
+          resetDrag()
+        })
         return
       }
+      const areas = container ? [container] : [".viselect-container"]
       const selection = new SelectionArea({
         selectionAreaClass: "viselect-selection-area",
-        startAreas: [".viselect-container"],
-        boundaries: [".viselect-container"],
+        startAreas: areas,
+        boundaries: areas,
         selectables: [".viselect-item"],
       })
       selection.on("beforestart", () => {
@@ -66,6 +95,7 @@ export function useSelectWithMouse() {
       selection.on("start", ({ event }) => {
         const ev = event as MouseEvent
         if (ev.type === "mousemove") {
+          beginDrag()
           clearSelectionCache()
         }
         if (!ev.shiftKey && !ev.ctrlKey && !ev.metaKey) {
@@ -88,7 +118,27 @@ export function useSelectWithMouse() {
           }
         },
       )
-      onCleanup(() => selection.destroy())
+      selection.on("stop", () => {
+        endDrag()
+      })
+      const cleanupResetListeners = attachDragResetListeners(document, window, {
+        onEnd: () => endDrag(),
+        onCancel: () => selection.cancel(),
+      })
+      const onWindowMouseUp = () => {
+        if (isDragActive()) {
+          endDrag()
+          selection.cancel()
+        }
+      }
+      window.addEventListener("mouseup", onWindowMouseUp)
+      onCleanup(() => {
+        window.removeEventListener("mouseup", onWindowMouseUp)
+        cleanupResetListeners()
+        selection.cancel()
+        selection.destroy()
+        resetDrag()
+      })
     })
   }
 
@@ -116,6 +166,7 @@ export function useSelectWithMouse() {
     openWithDoubleClick,
     toggleWithClick,
     restoreSelectionCache,
+    isDragSelection,
     registerSelectContainer,
     captureContentMenu,
   }

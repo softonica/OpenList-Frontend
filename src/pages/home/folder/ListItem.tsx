@@ -53,8 +53,12 @@ export const ListItem = (props: { obj: StoreObj; index: number }) => {
   const { setPathAs } = usePath()
   const { show } = useContextMenu({ id: 1 })
   const { pushHref, to } = useRouter()
-  const { openWithDoubleClick, toggleWithClick, restoreSelectionCache } =
-    useSelectWithMouse()
+  const {
+    openWithDoubleClick,
+    toggleWithClick,
+    restoreSelectionCache,
+    isDragSelection,
+  } = useSelectWithMouse()
   const filenameStyle = () => local["list_item_filename_overflow"]
   return (
     <Motion.div
@@ -92,7 +96,9 @@ export const ListItem = (props: { obj: StoreObj; index: number }) => {
           e.preventDefault()
           if (openWithDoubleClick()) return
           if (e.ctrlKey || e.metaKey || e.shiftKey) return
-          if (!restoreSelectionCache()) return
+          const dragging = isDragSelection(e)
+          restoreSelectionCache()
+          if (dragging) return
           if (toggleWithClick())
             return selectIndex(props.index, !props.obj.selected)
           to(pushHref(props.obj.name))
@@ -136,7 +142,9 @@ export const ListItem = (props: { obj: StoreObj; index: number }) => {
             on:click={(e: MouseEvent) => {
               if (props.obj.type !== ObjType.IMAGE) return
               if (e.ctrlKey || e.metaKey || e.shiftKey) return
-              if (!restoreSelectionCache()) return
+              const dragging = isDragSelection(e)
+              restoreSelectionCache()
+              if (dragging) return
               bus.emit("gallery", props.obj.name)
               e.preventDefault()
               e.stopPropagation()
