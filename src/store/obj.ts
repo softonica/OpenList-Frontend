@@ -5,6 +5,7 @@ import { createStore, produce } from "solid-js/store"
 import { Obj, ObjType, StoreObj } from "~/types"
 import { bus, log } from "~/utils"
 import { keyPressed } from "~/utils/key-state"
+import "./key-event"
 import { local } from "./local_settings"
 import { useT } from "~/hooks"
 
