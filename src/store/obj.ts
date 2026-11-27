@@ -4,7 +4,7 @@ import { createMemo, createSignal } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { Obj, ObjType, StoreObj } from "~/types"
 import { bus, log } from "~/utils"
-import { keyPressed } from "./key-event"
+import { keyPressed } from "~/utils/key-state"
 import { local } from "./local_settings"
 import { useT } from "~/hooks"
 

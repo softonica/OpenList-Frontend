@@ -1,8 +1,26 @@
-export const keyPressed: Record<string, boolean> = {}
+import {
+  clearAllKeys,
+  keyPressed,
+  pressKey,
+  releaseKey,
+} from "../utils/key-state"
+
+export { keyPressed }
+
 document.addEventListener("keydown", (e) => {
-  keyPressed[e.key] = true
+  pressKey(e.key)
 })
+
 document.addEventListener("keyup", (e) => {
-  // keyPressed[e.key] = false;
-  delete keyPressed[e.key]
+  releaseKey(e.key)
+})
+
+window.addEventListener("blur", () => {
+  clearAllKeys()
+})
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || document.visibilityState === "hidden") {
+    clearAllKeys()
+  }
 })
