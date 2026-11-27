@@ -1,20 +1,41 @@
-import { Box, createDisclosure, VStack } from "@hope-ui/solid"
-import { createMemo, Show } from "solid-js"
+import {
+  Box,
+  createDisclosure,
+  VStack,
+  Text,
+  Progress,
+  ProgressIndicator,
+  Badge,
+  HStack,
+} from "@hope-ui/solid"
+import { createMemo, createSignal, Show, For, onCleanup } from "solid-js"
 import { RightIcon } from "./Icon"
 import { CgMoreO } from "solid-icons/cg"
 import { TbCheckbox } from "solid-icons/tb"
-import { objStore, selectAll, State, toggleCheckbox, userCan } from "~/store"
-import { bus } from "~/utils"
+import {
+  objStore,
+  selectAll,
+  State,
+  toggleCheckbox,
+  userCan,
+  me,
+} from "~/store"
+import { bus, r } from "~/utils"
 import { operations } from "./operations"
 import { IoMagnetOutline } from "solid-icons/io"
 import { AiOutlineCloudUpload, AiOutlineSetting } from "solid-icons/ai"
 import { RiSystemRefreshLine } from "solid-icons/ri"
-import { usePath, useRouter } from "~/hooks"
+import { usePath, useRouter, useT } from "~/hooks"
 import { Motion } from "solid-motionone"
 import { isTocVisible, setTocDisabled } from "~/components"
 import { BiSolidBookContent } from "solid-icons/bi"
+import { BsArrowLeftRight } from "solid-icons/bs"
+import { UserMethods, Resp } from "~/types"
+import { Link } from "@solidjs/router"
+import { createSingleFlight } from "~/utils/single-flight"
 
 export const Right = () => {
+  const t = useT()
   const { isOpen, onToggle } = createDisclosure({
     defaultIsOpen: localStorage.getItem("more-open") === "true",
     onClose: () => localStorage.setItem("more-open", "false"),
@@ -24,6 +45,39 @@ export const Right = () => {
   const isFolder = createMemo(() => objStore.state === State.Folder)
   const { refresh } = usePath()
   const { isShare } = useRouter()
+
+  // Job process popup state
+  const [showJobs, setShowJobs] = createSignal(false)
+  const [runningJobs, setRunningJobs] = createSignal<any[]>([])
+  let jobTimer: ReturnType<typeof setInterval> | undefined
+  const taskTypes = ["copy", "move", "upload", "offline_download", "decompress"]
+  const fetchJobs = createSingleFlight(async () => {
+    try {
+      const results: any[] = []
+      for (const type of taskTypes) {
+        try {
+          const resp = (await r.get(`/task/${type}/undone`)) as Resp<any>
+          if (resp.code === 200 && Array.isArray(resp.data)) {
+            results.push(...resp.data.map((t: any) => ({ ...t, type })))
+          }
+        } catch {}
+      }
+      setRunningJobs(results)
+    } catch {}
+  })
+  const toggleJobs = () => {
+    setShowJobs(!showJobs())
+    if (showJobs()) {
+      fetchJobs()
+      jobTimer = setInterval(fetchJobs, 3000)
+    } else if (jobTimer) {
+      clearInterval(jobTimer)
+      jobTimer = undefined
+    }
+  }
+  onCleanup(() => {
+    if (jobTimer) clearInterval(jobTimer)
+  })
   return (
     <Box
       class="left-toolbar-box"
@@ -186,7 +240,105 @@ export const Right = () => {
               }}
             />
           </VStack>
+          <Show when={!UserMethods.is_guest(me())}>
+            <RightIcon tips="job" as={BsArrowLeftRight} onClick={toggleJobs} />
+          </Show>
           <RightIcon tips="more" as={CgMoreO} onClick={onToggle} />
+        </VStack>
+      </Show>
+      <Show when={showJobs()}>
+        <VStack
+          pos="fixed"
+          right={`calc(${margin()} + 56px)`}
+          bottom={margin()}
+          zIndex="$modal"
+          p="$4"
+          rounded="$lg"
+          spacing="$3"
+          w="420px"
+          maxH="60vh"
+          overflowY="auto"
+          bgColor="$neutral1"
+          _dark={{ bgColor: "$neutral3" }}
+          shadow="$lg"
+          as={Motion.div}
+          initial={{ opacity: 0, x: 20 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: 20 }}
+          transition={{ duration: 0.2 } as any}
+        >
+          <HStack w="$full" justifyContent="space-between">
+            <Text fontSize="$sm" fontWeight="$semibold" color="$neutral11">
+              {t("manage.sidemenu.tasks")}
+            </Text>
+            <Text fontSize="$xs" color="$neutral9">
+              {runningJobs().length} running
+            </Text>
+          </HStack>
+          <Show
+            when={runningJobs().length > 0}
+            fallback={
+              <Text
+                fontSize="$sm"
+                color="$neutral9"
+                py="$4"
+                textAlign="center"
+                w="$full"
+              >
+                Tidak ada job berjalan
+              </Text>
+            }
+          >
+            <For each={runningJobs().slice(0, 10)}>
+              {(job) => (
+                <VStack w="$full" spacing="$1" alignItems="start">
+                  <HStack w="$full" justifyContent="space-between">
+                    <Text
+                      fontSize="$xs"
+                      noOfLines={1}
+                      flex="1"
+                      color="$neutral11"
+                    >
+                      {job.name || job.id}
+                    </Text>
+                    <Badge
+                      fontSize="$xs"
+                      colorScheme={
+                        job.state === 1
+                          ? "success"
+                          : job.state === 2
+                            ? "info"
+                            : job.state === 5 || job.state === 7
+                              ? "danger"
+                              : "neutral"
+                      }
+                    >
+                      {t(`tasks.state.${job.state}`) || "..."}
+                    </Badge>
+                  </HStack>
+                  <Show when={job.progress > 0}>
+                    <Progress w="$full" size="xs" value={job.progress}>
+                      <ProgressIndicator />
+                    </Progress>
+                  </Show>
+                </VStack>
+              )}
+            </For>
+            <Link
+              href="/@manage/tasks"
+              style={
+                {
+                  "font-size": "var(--hope-fontSizes-xs)",
+                  "text-align": "center",
+                  width: "100%",
+                  color: "var(--hope-colors-info9)",
+                  "text-decoration": "none",
+                } as any
+              }
+            >
+              {t("manage.sidemenu.tasks")} →
+            </Link>
+          </Show>
         </VStack>
       </Show>
     </Box>
