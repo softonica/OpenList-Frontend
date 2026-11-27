@@ -2,7 +2,7 @@ import "aplayer/dist/APlayer.min.css"
 import "./audio.css"
 import APlayer from "aplayer"
 import { Box } from "@hope-ui/solid"
-import { getOwner, onCleanup, onMount, runWithOwner } from "solid-js"
+import { createRoot, onCleanup, onMount } from "solid-js"
 import { useLink, useRouter, useTitle } from "~/hooks"
 import { getMainColor, getSetting, getSettingBool, objStore } from "~/store"
 import { ObjType, StoreObj } from "~/types"
@@ -61,7 +61,14 @@ const Preview = () => {
     }
     return audio
   }
-  const owner = getOwner()
+  // One disposable root owning the current track's title registration. It is
+  // disposed on every track change so useTitle's onCleanup runs immediately
+  // instead of accumulating on this component's owner until unmount.
+  let titleRoot: (() => void) | undefined
+  const disposeTitleRoot = () => {
+    titleRoot?.()
+    titleRoot = undefined
+  }
   onMount(() => {
     ap = new APlayer({
       container: document.querySelector("#audio-player"),
@@ -120,11 +127,14 @@ const Preview = () => {
       }
       ap.on("play", () => {
         const current = ap.list.audios[ap.list.index]
-        if (owner) {
-          runWithOwner(owner, () => useTitle(current.name))
-        } else {
+        disposeTitleRoot()
+        // useTitle must run under the disposable root itself (createRoot
+        // provides the owner) so its onCleanup registers on this root and is
+        // released by disposeTitleRoot on the next track change.
+        titleRoot = createRoot((dispose) => {
           useTitle(current.name)
-        }
+          return dispose
+        })
         navigator.mediaSession.metadata = new MediaMetadata({
           title: current.name,
           artist: current.artist === "Unknown" ? undefined : current.artist,
@@ -138,6 +148,7 @@ const Preview = () => {
     }
   })
   onCleanup(() => {
+    disposeTitleRoot()
     ap?.destroy()
   })
   return <Box w="$full" id="audio-player" />

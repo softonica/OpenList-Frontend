@@ -256,17 +256,13 @@ export const ContextMenu = () => {
           {t("home.toolbar.batch_download")}
         </Item>
         <Item
-          hidden={() =>
-            !(UserMethods.is_admin(me()) || getSettingBool("package_download"))
-          }
+          hidden={() => !canPackageDownload()}
           onClick={() => bus.emit("tool", "package_download")}
         >
           {t("home.toolbar.package_download")}
         </Item>
         <Item
-          hidden={() =>
-            !(UserMethods.is_admin(me()) || getSettingBool("package_download"))
-          }
+          hidden={() => !canPackageDownload()}
           onClick={playlistDownloadSelected}
         >
           {t("home.toolbar.playlist_download")}

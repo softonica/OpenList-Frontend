@@ -92,3 +92,41 @@ test("attachDragResetListeners invokes onEnd/onCancel on mouseup, pointercancel,
   assert.equal(ends, 6)
   assert.equal(cancels, 4)
 })
+
+test("attachDragResetListeners ignores visibilitychange while visible but reacts to visibilityState hidden", () => {
+  const dom = new JSDOM("<!doctype html><html><body></body></html>")
+  const { window } = dom
+  const { document } = window
+  let ends = 0
+  let cancels = 0
+  const cleanup = attachDragResetListeners(document, window, {
+    onEnd: () => ends++,
+    onCancel: () => cancels++,
+  })
+
+  // Fully visible page (hidden === false, visibilityState === "visible"):
+  // switching back from another tab must not end or cancel anything.
+  Object.defineProperty(document, "hidden", {
+    configurable: true,
+    value: false,
+  })
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value: "visible",
+  })
+  document.dispatchEvent(new window.Event("visibilitychange"))
+  assert.equal(ends, 0)
+  assert.equal(cancels, 0)
+
+  // Some browsers report hidden === false with visibilityState "hidden":
+  // the drag must still be ended and canceled.
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value: "hidden",
+  })
+  document.dispatchEvent(new window.Event("visibilitychange"))
+  assert.equal(ends, 1)
+  assert.equal(cancels, 1)
+
+  cleanup()
+})

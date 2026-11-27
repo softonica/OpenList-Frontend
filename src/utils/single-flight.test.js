@@ -36,3 +36,30 @@ test("createSingleFlight resets running flag even when fn rejects", async () => 
   await assert.rejects(() => run(), /boom/)
   assert.equal(run.isRunning(), false)
 })
+
+test("createSingleFlight forwards arguments to fn", async () => {
+  const seen = []
+  const run = createSingleFlight(async (...args) => {
+    seen.push(args)
+  })
+
+  assert.equal(await run("a", 2), true)
+  assert.deepEqual(seen, [["a", 2]])
+})
+
+test("createSingleFlight resolves and returns true again after a rejection", async () => {
+  let calls = 0
+  let failNext = true
+  const run = createSingleFlight(async () => {
+    calls++
+    if (failNext) {
+      failNext = false
+      throw new Error("first call fails")
+    }
+  })
+
+  await assert.rejects(() => run(), /first call fails/)
+  assert.equal(run.isRunning(), false)
+  assert.equal(await run(), true)
+  assert.equal(calls, 2)
+})

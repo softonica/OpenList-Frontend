@@ -122,18 +122,18 @@ export function useSelectWithMouse() {
         endDrag()
       })
       const cleanupResetListeners = attachDragResetListeners(document, window, {
-        onEnd: () => endDrag(),
+        // Capture-phase end: remember whether a drag was active before ending
+        // it. An interrupted drag cancels the selection area, while a plain
+        // click (never a drag) must leave the selection untouched. Capture
+        // listeners still fire when an inner element stops propagation.
+        onEnd: () => {
+          const wasActive = isDragActive()
+          endDrag()
+          if (wasActive) selection.cancel()
+        },
         onCancel: () => selection.cancel(),
       })
-      const onWindowMouseUp = () => {
-        if (isDragActive()) {
-          endDrag()
-          selection.cancel()
-        }
-      }
-      window.addEventListener("mouseup", onWindowMouseUp)
       onCleanup(() => {
-        window.removeEventListener("mouseup", onWindowMouseUp)
         cleanupResetListeners()
         selection.cancel()
         selection.destroy()
