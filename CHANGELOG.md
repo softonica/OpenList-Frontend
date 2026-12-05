@@ -8,6 +8,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Added
 
+- **Auto-encode (watcher) di halaman Encode Batch** - folder input/output, ekstensi, recursive, dan profil kini dimuat dari dan disimpan ke server (bukan hanya state browser) lewat toggle **Auto-encode** atau tombol simpan; panel status watcher menampilkan keadaan aktif/pause beserta alasannya, waktu scan terakhir/berikutnya, jumlah file per status (waiting/ready/queued/done/rejected), dan pesan error terakhir; ada tombol pindai watcher sekarang serta daftar item watcher terbaru dengan status job terkait dan tombol coba lagi untuk file yang ditolak. Alur manual Scan/Start tidak berubah, dan proses otomatis berjalan di server walau halaman ditutup. Implementasi: `src/types/encodeWatcher.ts`, `src/utils/request_encode_watcher.ts`, `src/pages/manage/tasks/EncodeBatch.tsx`, `src/lang/en/manage.json` (lokasi lain digenerate via Crowdin).
+
 - **UI Encode Batch (user)** — halaman Tasks → Encode Batch
   (`/@manage/tasks/encode-batch`, role General) untuk memindai file video
   dalam folder (rekursif maks. kedalaman 3, maks. 500 file), memilih file, dan
