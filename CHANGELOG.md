@@ -8,6 +8,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Added
 
+- **Halaman tugas Encode disamakan dengan Move + hapus daftar** - halaman Tasks → Encode Jobs kini mengikuti pola halaman Move (`TypeTasks`): seksi **Active Jobs** dan **Finished Jobs** terpisah, toolbar Refresh/Clear Finished, filter teks (regex), checkbox pilih semua + operasi massal (Cancel Selected untuk aktif, Delete Selected untuk selesai), header bisa diurutkan (status/progres), detail yang bisa di-expand per baris, dan paginator 20 item. Job selesai juga bisa dihapus satu per satu; tombol Clear Finished menghapus semua record selesai. Implementasi: `src/pages/manage/tasks/Encode.tsx`, `src/lang/en/manage.json`.
+
 - **Auto-encode (watcher) di halaman Encode Batch** - folder input/output, ekstensi, recursive, dan profil kini dimuat dari dan disimpan ke server (bukan hanya state browser) lewat toggle **Auto-encode** atau tombol simpan; panel status watcher menampilkan keadaan aktif/pause beserta alasannya, waktu scan terakhir/berikutnya, jumlah file per status (waiting/ready/queued/done/rejected), dan pesan error terakhir; ada tombol pindai watcher sekarang serta daftar item watcher terbaru dengan status job terkait dan tombol coba lagi untuk file yang ditolak. Alur manual Scan/Start tidak berubah, dan proses otomatis berjalan di server walau halaman ditutup. Implementasi: `src/types/encodeWatcher.ts`, `src/utils/request_encode_watcher.ts`, `src/pages/manage/tasks/EncodeBatch.tsx`, `src/lang/en/manage.json` (lokasi lain digenerate via Crowdin).
 
 - **UI Encode Batch (user)** — halaman Tasks → Encode Batch
