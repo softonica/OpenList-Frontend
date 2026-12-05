@@ -18,6 +18,18 @@ import { createSignal, For, onCleanup, Show } from "solid-js"
 import { FolderPicker, SelectWrapper } from "~/components"
 import { useManageTitle, useT } from "~/hooks"
 import { Resp, formatDuration } from "~/types"
+import type {
+  EncodeWatcherItem,
+  EncodeWatcherStatus,
+  EncodeWatcherUpsert,
+} from "~/types/encodeWatcher"
+import {
+  getEncodeWatcher,
+  listEncodeWatcherItems,
+  putEncodeWatcher,
+  retryEncodeWatcherItem,
+  scanEncodeWatcher,
+} from "~/utils/request_encode_watcher"
 import {
   ext,
   fsList,
@@ -95,7 +107,11 @@ const statusColor = (
     case "uploading":
       return "info"
     case "encoding":
+    case "validating":
       return "warning"
+    case "ready":
+    case "queued":
+      return "info"
     case "completed":
     case "done":
       return "success"
@@ -131,6 +147,13 @@ const EncodeBatch = () => {
   const [deleteSource, setDeleteSource] = createSignal(true)
 
   const [jobs, setJobs] = createSignal<EncodeJob[]>([])
+  const [watcherStatus, setWatcherStatus] =
+    createSignal<EncodeWatcherStatus | null>(null)
+  const [watcherItems, setWatcherItems] = createSignal<EncodeWatcherItem[]>([])
+  const [autoEnabled, setAutoEnabled] = createSignal(false)
+  const [watcherSaving, setWatcherSaving] = createSignal(false)
+  const [watcherScanning, setWatcherScanning] = createSignal(false)
+  const [retryingItemId, setRetryingItemId] = createSignal(0)
   const [jobsLoading, setJobsLoading] = createSignal(false)
   const [cancelLoading, setCancelLoading] = createSignal("")
   // After the server reports its per-user job quota (HTTP 429), wait before
@@ -306,6 +329,9 @@ const EncodeBatch = () => {
   const refreshJobs = async () => {
     setJobsLoading(true)
     await loadJobs(true)
+    // Refresh only the item list here: reloading the full watcher status
+    // would overwrite folder/profile edits the user has not saved yet.
+    await loadWatcherItems()
     setJobsLoading(false)
   }
 
@@ -325,6 +351,120 @@ const EncodeBatch = () => {
     setCancelLoading("")
   }
 
+  const applyWatcherStatus = (status: EncodeWatcherStatus) => {
+    setWatcherStatus(status)
+    setAutoEnabled(status.auto_enabled)
+    if (status.input_dir) setInputDir(status.input_dir)
+    if (status.output_dir) setOutputDir(status.output_dir)
+    if (status.extensions) setExtensions(status.extensions)
+    setRecursive(status.recursive)
+    const profile = status.profile
+    if (profile) {
+      if (profile.video_codec) setCodec(profile.video_codec)
+      if (typeof profile.crf === "number") setCrf(profile.crf)
+      if (profile.preset) setPreset(profile.preset)
+      if (profile.audio_mode) setAudioMode(profile.audio_mode)
+      if (profile.subtitle_mode) setSubtitleMode(profile.subtitle_mode)
+      if (typeof profile.delete_source === "boolean") {
+        setDeleteSource(profile.delete_source)
+      }
+    }
+  }
+
+  const loadWatcher = async () => {
+    const resp = await getEncodeWatcher()
+    if (resp.code === 200 && resp.data) {
+      applyWatcherStatus(resp.data)
+    }
+  }
+
+  const loadWatcherItems = async () => {
+    const resp = await listEncodeWatcherItems({ page: 1, page_size: 20 })
+    if (resp.code === 200) {
+      setWatcherItems(resp.data?.items ?? [])
+    }
+  }
+
+  const watcherBody = (auto: boolean): EncodeWatcherUpsert => ({
+    input_dir: standardizePath(inputDir()),
+    output_dir: standardizePath(outputDir()),
+    extensions: Array.from(parseExtensions()),
+    recursive: recursive(),
+    max_depth: MAX_SCAN_DEPTH,
+    auto_enabled: auto,
+    profile: buildProfile(),
+  })
+
+  const saveWatcher = async (auto: boolean) => {
+    setWatcherSaving(true)
+    const resp = await putEncodeWatcher(watcherBody(auto))
+    setWatcherSaving(false)
+    if (resp.code === 200 && resp.data) {
+      applyWatcherStatus(resp.data)
+      notify.success(t("manage.encode_batch.auto_saved"))
+      return true
+    }
+    notify.error(resp.message || t("manage.encode_batch.auto_save_failed"))
+    return false
+  }
+
+  const onToggleAuto = async (checked: boolean) => {
+    setAutoEnabled(checked)
+    if (!(await saveWatcher(checked))) {
+      setAutoEnabled(!checked)
+    }
+  }
+
+  const scanWatcherNow = async () => {
+    setWatcherScanning(true)
+    const resp = await scanEncodeWatcher()
+    setWatcherScanning(false)
+    if (resp.code === 200) {
+      if (resp.data?.status) {
+        applyWatcherStatus(resp.data.status)
+      } else {
+        await loadWatcher()
+      }
+      await loadWatcherItems()
+    } else {
+      notify.error(resp.message || t("manage.encode_batch.auto_save_failed"))
+    }
+  }
+
+  const retryWatcherItem = async (id: number) => {
+    setRetryingItemId(id)
+    const resp = await retryEncodeWatcherItem(id)
+    setRetryingItemId(0)
+    if (resp.code === 200) {
+      await loadWatcherItems()
+      await loadWatcher()
+    } else {
+      notify.error(resp.message)
+    }
+  }
+
+  const watcherStatusLabel = (status: string) => {
+    switch (status) {
+      case "waiting":
+        return t("manage.encode_batch.watcher_waiting")
+      case "validating":
+        return t("manage.encode_batch.watcher_validating")
+      case "ready":
+        return t("manage.encode_batch.watcher_ready")
+      case "queued":
+        return t("manage.encode_batch.watcher_queued")
+      case "done":
+        return t("manage.encode_batch.watcher_done")
+      case "rejected":
+        return t("manage.encode_batch.watcher_rejected")
+      default:
+        return status
+    }
+  }
+
+  const formatWatcherTime = (value?: string | null) =>
+    value ? new Date(value).toLocaleString() : "-"
+
   const isActive = (status: string) => activeStatuses.includes(status)
   const isPending = (path: string) =>
     pending().some((item) => item.path === path)
@@ -332,6 +472,8 @@ const EncodeBatch = () => {
     Math.round((Number.isFinite(progress) ? progress : 0) * 100)
 
   void loadJobs()
+  void loadWatcher()
+  void loadWatcherItems()
   const interval = setInterval(() => {
     void loadJobs()
     void flushPending(false)
@@ -451,6 +593,154 @@ const EncodeBatch = () => {
             {t("manage.encode_batch.start")}
           </Button>
         </HStack>
+
+        <VStack w="$full" alignItems="start" spacing="$2" pt="$2">
+          <HStack spacing="$3" alignItems="center" flexWrap="wrap">
+            <Checkbox
+              checked={autoEnabled()}
+              onChange={(e) => void onToggleAuto(e.currentTarget.checked)}
+            >
+              {t("manage.encode_batch.auto_encode")}
+            </Checkbox>
+            <Show when={watcherStatus()?.paused_reason}>
+              <Badge colorScheme="warning">
+                {t("manage.encode_batch.watcher_paused")}
+              </Badge>
+            </Show>
+            <Show
+              when={
+                !watcherStatus()?.paused_reason && watcherStatus()?.auto_enabled
+              }
+            >
+              <Badge colorScheme="success">
+                {t("manage.encode_batch.auto_enabled")}
+              </Badge>
+            </Show>
+          </HStack>
+          <Text fontSize="$sm" color="$neutral11">
+            {t("manage.encode_batch.auto_encode_desc")}
+          </Text>
+          <Show when={watcherStatus()}>
+            {(status) => (
+              <VStack w="$full" alignItems="start" spacing="$1">
+                <HStack spacing="$3" flexWrap="wrap">
+                  <Text fontSize="$sm" color="$neutral11">
+                    {t("manage.encode_batch.watcher_last_scan")}:{" "}
+                    {formatWatcherTime(status().last_scan_at)}
+                  </Text>
+                  <Text fontSize="$sm" color="$neutral11">
+                    {t("manage.encode_batch.watcher_next_scan")}:{" "}
+                    {formatWatcherTime(status().next_scan_at)}
+                  </Text>
+                </HStack>
+                <HStack spacing="$2" flexWrap="wrap">
+                  <Badge colorScheme="neutral">
+                    {t("manage.encode_batch.watcher_waiting")}:{" "}
+                    {status().counts?.waiting ?? 0}
+                  </Badge>
+                  <Badge colorScheme="info">
+                    {t("manage.encode_batch.watcher_ready")}:{" "}
+                    {status().counts?.ready ?? 0}
+                  </Badge>
+                  <Badge colorScheme="info">
+                    {t("manage.encode_batch.watcher_queued")}:{" "}
+                    {status().counts?.queued ?? 0}
+                  </Badge>
+                  <Badge colorScheme="success">
+                    {t("manage.encode_batch.watcher_done")}:{" "}
+                    {status().counts?.done ?? 0}
+                  </Badge>
+                  <Badge colorScheme="danger">
+                    {t("manage.encode_batch.watcher_rejected")}:{" "}
+                    {status().counts?.rejected ?? 0}
+                  </Badge>
+                </HStack>
+                <Show when={status().paused_reason === "UNRELIABLE_METADATA"}>
+                  <Text fontSize="$sm" color="$warning11">
+                    {t("manage.encode_batch.watcher_unreliable_metadata")}
+                  </Text>
+                </Show>
+                <Show when={status().last_error}>
+                  <Text
+                    fontSize="$sm"
+                    color="$danger11"
+                    css={{ wordBreak: "break-all" }}
+                  >
+                    {status().last_error}
+                  </Text>
+                </Show>
+              </VStack>
+            )}
+          </Show>
+          <HStack spacing="$2" flexWrap="wrap">
+            <Button
+              size="sm"
+              colorScheme="neutral"
+              loading={watcherSaving()}
+              onClick={() => void saveWatcher(autoEnabled())}
+            >
+              {t("manage.encode_batch.watcher_save")}
+            </Button>
+            <Button
+              size="sm"
+              colorScheme="neutral"
+              loading={watcherScanning()}
+              onClick={() => void scanWatcherNow()}
+            >
+              {t("manage.encode_batch.watcher_scan_now")}
+            </Button>
+          </HStack>
+          <Show when={watcherItems().length > 0}>
+            <VStack w="$full" spacing="$1">
+              <For each={watcherItems()}>
+                {(item) => (
+                  <HStack
+                    w="$full"
+                    spacing="$2"
+                    alignItems="center"
+                    flexWrap="wrap"
+                  >
+                    <Badge colorScheme={statusColor(item.status)}>
+                      {watcherStatusLabel(item.status)}
+                    </Badge>
+                    <Text
+                      fontSize="$sm"
+                      fontFamily="$mono"
+                      css={{ wordBreak: "break-all" }}
+                      flex="1"
+                    >
+                      {item.source_path}
+                    </Text>
+                    <Show when={item.job_status}>
+                      <Text fontSize="$xs" color="$neutral11">
+                        {item.job_status}
+                      </Text>
+                    </Show>
+                    <Show when={item.status === "rejected"}>
+                      <Button
+                        size="xs"
+                        colorScheme="accent"
+                        loading={retryingItemId() === item.id}
+                        onClick={() => void retryWatcherItem(item.id)}
+                      >
+                        {t("manage.encode_batch.watcher_retry")}
+                      </Button>
+                    </Show>
+                    <Show when={item.last_error}>
+                      <Text
+                        fontSize="$xs"
+                        color="$danger11"
+                        css={{ wordBreak: "break-all" }}
+                      >
+                        {item.last_error}
+                      </Text>
+                    </Show>
+                  </HStack>
+                )}
+              </For>
+            </VStack>
+          </Show>
+        </VStack>
 
         <Show when={files().length > 0}>
           <VStack
