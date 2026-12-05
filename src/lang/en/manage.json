@@ -170,6 +170,7 @@
     "auto_saved": "Auto-encode settings saved",
     "auto_save_failed": "Failed to save auto-encode settings",
     "watcher_waiting": "Waiting for stable file",
+    "watcher_validating": "Validating file",
     "watcher_ready": "Ready to queue",
     "watcher_queued": "Queued",
     "watcher_done": "Done",

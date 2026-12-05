@@ -307,7 +307,8 @@ const EncodeBatch = () => {
   const refreshJobs = async () => {
     setJobsLoading(true)
     await loadJobs(true)
-    await loadWatcher()
+    // Refresh only the item list here: reloading the full watcher status
+    // would overwrite folder/profile edits the user has not saved yet.
     await loadWatcherItems()
     setJobsLoading(false)
   }
@@ -424,6 +425,8 @@ const EncodeBatch = () => {
     switch (status) {
       case "waiting":
         return t("manage.encode_batch.watcher_waiting")
+      case "validating":
+        return t("manage.encode_batch.watcher_validating")
       case "ready":
         return t("manage.encode_batch.watcher_ready")
       case "queued":
