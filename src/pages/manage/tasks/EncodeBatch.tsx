@@ -41,6 +41,23 @@ interface FileResult {
   message: string
 }
 
+interface EncodeProfile {
+  video_codec: string
+  crf: number
+  preset: string
+  audio_mode: string
+  subtitle_mode: string
+  hdr_policy: string
+  delete_source: boolean
+  overwrite: boolean
+}
+
+interface PendingFile {
+  path: string
+  dstDir: string
+  profile: EncodeProfile
+}
+
 interface EncodeJob {
   id: string
   owner_id?: string
@@ -97,13 +114,13 @@ const EncodeBatch = () => {
 
   const [inputDir, setInputDir] = createSignal("/")
   const [outputDir, setOutputDir] = createSignal("/")
-  const [recursive, setRecursive] = createSignal(true)
+  const [recursive, setRecursive] = createSignal(false)
   const [extensions, setExtensions] = createSignal(DEFAULT_EXTENSIONS)
   const [files, setFiles] = createSignal<ScannedFile[]>([])
   const [scanned, setScanned] = createSignal(false)
   const [scanning, setScanning] = createSignal(false)
   const [starting, setStarting] = createSignal(false)
-  const [pendingPaths, setPendingPaths] = createSignal<string[]>([])
+  const [pending, setPending] = createSignal<PendingFile[]>([])
   const [results, setResults] = createSignal<Record<string, FileResult>>({})
 
   const [codec, setCodec] = createSignal("hevc")
@@ -178,7 +195,7 @@ const EncodeBatch = () => {
     setScanning(true)
     setScanned(false)
     setFiles([])
-    setPendingPaths([])
+    setPending([])
     setResults({})
     try {
       await walk(root, 0)
@@ -199,7 +216,7 @@ const EncodeBatch = () => {
     }
   }
 
-  const buildProfile = () => ({
+  const buildProfile = (): EncodeProfile => ({
     video_codec: codec(),
     crf: crf(),
     preset: preset(),
@@ -212,40 +229,43 @@ const EncodeBatch = () => {
 
   // flushPending submits every queued file. When the server rejects a file
   // because the per-user active-job quota is full (HTTP 429) it stops and
-  // keeps the remaining paths queued; the job poller retries later.
+  // keeps the remaining files queued; the job poller retries later.
   const flushPending = async (notifyResult = true) => {
-    const queue = pendingPaths()
+    const queue = pending()
     if (starting() || queue.length === 0 || Date.now() < retryAt) return
 
     setStarting(true)
-    const remaining: string[] = []
+    const remaining: PendingFile[] = []
     let success = 0
     let failed = 0
     let blocked = false
-    for (const path of queue) {
+    for (const item of queue) {
       if (blocked) {
-        remaining.push(path)
+        remaining.push(item)
         continue
       }
       const resp = (await r.post("/fs/encode", {
-        path,
-        dst_dir: standardizePath(outputDir()),
-        profile: buildProfile(),
+        path: item.path,
+        dst_dir: item.dstDir,
+        profile: item.profile,
       })) as unknown as Resp<unknown>
       const ok = resp.code === 200 || resp.code === 202
       if (ok) {
         success++
       } else if (resp.code === 429) {
         blocked = true
-        retryAt = Date.now() + 60000
-        remaining.push(path)
+        retryAt = Date.now() + 15000
+        remaining.push(item)
         continue
       } else {
         failed++
       }
-      setResults((prev) => ({ ...prev, [path]: { ok, message: resp.message } }))
+      setResults((prev) => ({
+        ...prev,
+        [item.path]: { ok, message: resp.message },
+      }))
     }
-    setPendingPaths(remaining)
+    setPending(remaining)
     setStarting(false)
     if (notifyResult && success > 0) {
       notify.success(t("manage.encode_batch.start_success", { count: success }))
@@ -266,7 +286,9 @@ const EncodeBatch = () => {
       return
     }
     retryAt = 0
-    setPendingPaths(files().map((file) => file.path))
+    const dstDir = standardizePath(outputDir())
+    const profile = buildProfile()
+    setPending(files().map((file) => ({ path: file.path, dstDir, profile })))
     await flushPending()
   }
 
@@ -304,6 +326,8 @@ const EncodeBatch = () => {
   }
 
   const isActive = (status: string) => activeStatuses.includes(status)
+  const isPending = (path: string) =>
+    pending().some((item) => item.path === path)
   const percent = (progress: number) =>
     Math.round((Number.isFinite(progress) ? progress : 0) * 100)
 
@@ -407,10 +431,10 @@ const EncodeBatch = () => {
               })}
             </Text>
           </Show>
-          <Show when={pendingPaths().length > 0}>
+          <Show when={pending().length > 0}>
             <Text fontSize="$sm" color="$neutral11">
               {t("manage.encode_batch.waiting_slot", {
-                count: pendingPaths().length,
+                count: pending().length,
               })}
             </Text>
           </Show>
@@ -418,7 +442,7 @@ const EncodeBatch = () => {
             loading={starting()}
             disabled={
               starting() ||
-              pendingPaths().length > 0 ||
+              pending().length > 0 ||
               files().length === 0 ||
               (sameDir() && !deleteSource())
             }
@@ -479,7 +503,7 @@ const EncodeBatch = () => {
                     <Show
                       when={results()[file.path]}
                       fallback={
-                        <Show when={pendingPaths().includes(file.path)}>
+                        <Show when={isPending(file.path)}>
                           <Badge colorScheme="neutral">
                             {t("manage.encode_batch.waiting")}
                           </Badge>

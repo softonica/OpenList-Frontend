@@ -439,5 +439,17 @@
   "version": "Version",
   "video_autoplay": "Video autoplay",
   "video_types": "Video types",
-  "webauthn_login_enabled": "WebAuthn login enabled"
+  "webauthn_login_enabled": "WebAuthn login enabled",
+  "register_default_role": "Default role for new registrations",
+  "register_default_roles": {
+    "0": "General",
+    "3": "Minimax",
+    "4": "Pertamax"
+  },
+  "storage_quota_general": "Storage quota (General)",
+  "storage_quota_general-tips": "Storage quota in bytes for users with the General role. 0 = unlimited. Default 10737418240 (10 GB).",
+  "storage_quota_minimax": "Storage quota (Minimax)",
+  "storage_quota_minimax-tips": "Storage quota in bytes for users with the Minimax role. 0 = unlimited. Default 107374182400 (100 GB).",
+  "storage_quota_pertamax": "Storage quota (Pertamax)",
+  "storage_quota_pertamax-tips": "Storage quota in bytes for users with the Pertamax role. 0 = unlimited. Default 1099511627776 (1 TB)."
 }

@@ -766,7 +766,7 @@ export const OfflineDownloadEnhanced = () => {
   })
   const [tool, setTool] = createSignal("")
   const [deletePolicy, setDeletePolicy] = createSignal<DeletePolicy>(
-    "upload_download_stream",
+    "delete_on_upload_succeed",
   )
 
   // 对话框状态

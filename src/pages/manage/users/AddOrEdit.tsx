@@ -3,15 +3,25 @@ import {
   Checkbox,
   Flex,
   FormControl,
+  FormHelperText,
   FormLabel,
   Heading,
   Input,
+  Select,
+  Text,
   VStack,
 } from "@hope-ui/solid"
-import { MaybeLoading, FolderChooseInput } from "~/components"
+import { MaybeLoading, FolderChooseInput, SelectOptions } from "~/components"
 import { useFetch, useRouter, useT } from "~/hooks"
 import { handleResp, notify, r } from "~/utils"
-import { PEmptyResp, PResp, User, UserMethods, UserPermissions } from "~/types"
+import {
+  PEmptyResp,
+  PResp,
+  User,
+  UserMethods,
+  UserPermissions,
+  UserRole,
+} from "~/types"
 import { createStore } from "solid-js/store"
 import { For, Show } from "solid-js"
 import { Me, me, setMe } from "~/store"
@@ -57,6 +67,7 @@ const AddOrEdit = () => {
     disabled: false,
     sso_id: "",
     allow_ldap: false,
+    storage_quota: -1,
   })
   const [userLoading, loadUser] = useFetch((): PResp<User> =>
     r.get(`/admin/user/get?id=${id}`),
@@ -112,6 +123,40 @@ const AddOrEdit = () => {
             onlyFolder
           />
         </FormControl>
+        <FormControl w="$full" display="flex" flexDirection="column" required>
+          <FormLabel for="role" display="flex" alignItems="center">
+            {t(`users.role`)}
+          </FormLabel>
+          <Select
+            id="role"
+            value={String(user.role)}
+            onChange={(e) => setUser("role", parseInt(e))}
+            disabled={
+              !!id && (user.username === "guest" || user.username === "admin")
+            }
+          >
+            <SelectOptions
+              options={[
+                {
+                  key: String(UserRole.ADMIN),
+                  label: t("users.roles.admin"),
+                },
+                {
+                  key: String(UserRole.PERTAMAX),
+                  label: t("users.roles.pertamax"),
+                },
+                {
+                  key: String(UserRole.MINIMAX),
+                  label: t("users.roles.minimax"),
+                },
+                {
+                  key: String(UserRole.GENERAL),
+                  label: t("users.roles.general"),
+                },
+              ]}
+            />
+          </Select>
+        </FormControl>
         <FormControl w="$full" required>
           <FormLabel display="flex" alignItems="center">
             {t(`users.permission`)}
@@ -160,6 +205,35 @@ const AddOrEdit = () => {
             {t(`users.allow_ldap`)}
           </Checkbox>
         </FormControl>
+        <Show when={!UserMethods.is_guest(user) && !UserMethods.is_admin(user)}>
+          <FormControl w="$full" display="flex" flexDirection="column">
+            <FormLabel for="storage_quota" display="flex" alignItems="center">
+              {t(`users.storage_quota`)}
+            </FormLabel>
+            <Input
+              id="storage_quota"
+              type="number"
+              value={user.storage_quota ?? -1}
+              onInput={(e) =>
+                setUser(
+                  "storage_quota",
+                  parseInt(e.currentTarget.value || "-1"),
+                )
+              }
+            />
+            <FormHelperText>{t(`users.storage_quota-tips`)}</FormHelperText>
+          </FormControl>
+          <Show when={id}>
+            <FormControl w="$full">
+              <FormLabel display="flex" alignItems="center">
+                {t(`users.storage_used`)}
+              </FormLabel>
+              <Text fontSize="$sm" color="$neutral11">
+                {(user.storage_used ?? 0).toLocaleString()} bytes
+              </Text>
+            </FormControl>
+          </Show>
+        </Show>
         <Button
           loading={okLoading()}
           onClick={async () => {

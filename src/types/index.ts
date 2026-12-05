@@ -1,5 +1,6 @@
 export * from "./obj"
 export * from "./resp"
+export * from "./role"
 export * from "./setting"
 export * from "./init"
 export * from "./storage"

@@ -11,6 +11,10 @@ import {
   VStack,
   Checkbox,
   Icon,
+  Box,
+  InputGroup,
+  InputLeftElement,
+  Divider,
 } from "@hope-ui/solid"
 import { createMemo, createSignal, Show, onMount, onCleanup } from "solid-js"
 import { SwitchColorMode, SwitchLanguageWhite } from "~/components"
@@ -29,7 +33,12 @@ import LoginBg from "./LoginBg"
 import { createStorageSignal } from "@solid-primitives/storage"
 import { getSetting, getSettingBool } from "~/store"
 import { SSOLogin } from "./SSOLogin"
-import { IoFingerPrint } from "solid-icons/io"
+import {
+  IoFingerPrint,
+  IoPersonOutline,
+  IoLockClosedOutline,
+  IoKeypadOutline,
+} from "solid-icons/io"
 const supported = () =>
   !!globalThis.PublicKeyCredential?.parseRequestOptionsFromJSON
 
@@ -41,7 +50,13 @@ const Login = () => {
     return `${t("login.login_to")} ${getSetting("site_title")}`
   })
   useTitle(title)
-  const bgColor = useColorModeValue("white", "$neutral1")
+  const cardBg = useColorModeValue(
+    "rgba(255,255,255,0.85)",
+    "rgba(26,32,44,0.85)",
+  )
+  const inputBg = useColorModeValue("$white", "$neutral2")
+  const dividerColor = useColorModeValue("$blackAlpha5", "$whiteAlpha5")
+  const iconColor = useColorModeValue("$neutral9", "$neutral7")
   const [username, setUsername] = createSignal(
     localStorage.getItem("username") || "",
   )
@@ -52,6 +67,8 @@ const Login = () => {
   const [useauthn, setuseauthn] = createSignal(false)
   const [remember, setRemember] = createStorageSignal("remember-pwd", "false")
   const [useLdap, setUseLdap] = createSignal(false)
+  const [isRegister, setIsRegister] = createSignal(false)
+  const [confirm, setConfirm] = createSignal("")
   const [loading, data] = useLoading(
     async (): Promise<Resp<{ token: string }>> => {
       if (useLdap()) {
@@ -220,6 +237,38 @@ const Login = () => {
     }
   }
   const [needOpt, setNeedOpt] = createSignal(false)
+  const [regLoading, doRegister] = useFetch(
+    (): Promise<Resp<{ token: string }>> =>
+      r.post("/auth/register", {
+        username: username().trim(),
+        password: password(),
+      }),
+  )
+  const Register = async () => {
+    if (!username().trim()) {
+      notify.error(t("login.username-tips"))
+      return
+    }
+    if (password().length < 6) {
+      notify.error(t("login.password_min"))
+      return
+    }
+    if (password() !== confirm()) {
+      notify.error(t("users.confirm_password_not_same"))
+      return
+    }
+    const resp = await doRegister()
+    handleRespWithoutAuthAndNotify(
+      resp,
+      (data) => {
+        notify.success(t("login.register_success"))
+        changeToken(data.token)
+        localStorage.removeItem("password")
+        to(decodeURIComponent(searchParams.redirect || base_path || "/"), true)
+      },
+      (msg) => notify.error(msg),
+    )
+  }
   const ldapLoginEnabled = getSettingBool("ldap_login_enabled")
   const ldapLoginTips = getSetting("ldap_login_tips")
   if (ldapLoginEnabled) {
@@ -227,136 +276,238 @@ const Login = () => {
   }
 
   return (
-    <Center zIndex="$docked" w="$full" h="100vh">
-      <VStack
-        bgColor={bgColor()}
-        rounded="$xl"
-        p="24px"
+    <Center zIndex="$docked" w="$full" h="100vh" position="relative">
+      <Box
         w={{
-          "@initial": "90%",
-          "@sm": "364px",
+          "@initial": "92%",
+          "@sm": "400px",
         }}
-        spacing="$4"
+        maxW="400px"
+        p={{ "@initial": "$6", "@sm": "$8" }}
+        rounded="28px"
+        bgColor={cardBg()}
+        style={{
+          "backdrop-filter": "blur(20px)",
+          "-webkit-backdrop-filter": "blur(20px)",
+          "box-shadow": "0 8px 32px rgba(0,0,0,0.12)",
+          border: "1px solid rgba(255,255,255,0.2)",
+        }}
       >
-        <Flex alignItems="center" justifyContent="space-around">
-          <Image mr="$2" boxSize="$12" src={logo()} />
-          <Heading color="$info9" fontSize="$2xl">
-            {title()}
-          </Heading>
-        </Flex>
-        <Show
-          when={!needOpt()}
-          fallback={
-            <Input
-              id="totp"
-              name="otp"
-              placeholder={t("login.otp-tips")}
-              value={opt()}
-              onInput={(e) => {
-                const code = e.currentTarget.value
-                setOpt(code)
-                if (/^\d{6}$/.test(code)) {
-                  void Login()
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  Login()
-                }
-              }}
-            />
-          }
-        >
-          <Input
-            name="username"
-            placeholder={t("login.username-tips")}
-            value={username()}
-            onInput={(e) => setUsername(e.currentTarget.value)}
-          />
-          <Show when={!useauthn()}>
-            <Input
-              name="password"
-              placeholder={t("login.password-tips")}
-              type="password"
-              value={password()}
-              onInput={(e) => setPassword(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  Login()
-                }
-              }}
-            />
-          </Show>
+        <VStack spacing="$5" w="$full">
           <Flex
-            px="$1"
-            w="$full"
-            fontSize="$sm"
-            color="$neutral10"
-            justifyContent="space-between"
+            direction="column"
             alignItems="center"
+            justifyContent="center"
+            gap="$3"
+            w="$full"
+            py="$2"
           >
-            <Checkbox
-              checked={remember() === "true"}
-              onChange={() =>
-                setRemember(remember() === "true" ? "false" : "true")
-              }
-            >
-              {t("login.remember")}
-            </Checkbox>
-            <Text as="a" target="_blank" href={t("login.forget_url")}>
-              {t("login.forget")}
-            </Text>
-          </Flex>
-        </Show>
-        <HStack w="$full" spacing="$2">
-          <Show when={!useauthn()}>
-            <Button
-              colorScheme="primary"
+            <Image
+              boxSize="$16"
+              src={logo()}
+              fallbackSrc="/static/manifest.json"
+              mx="auto"
+              style={{ "border-radius": "16px" }}
+            />
+            <Heading
+              fontSize="$xl"
+              fontWeight="$semibold"
+              color="$neutral12"
+              textAlign="center"
               w="$full"
+            >
+              {title()}
+            </Heading>
+          </Flex>
+
+          <Show
+            when={!needOpt()}
+            fallback={
+              <InputGroup w="$full">
+                <InputLeftElement>
+                  <Icon as={IoKeypadOutline} color="$neutral8" />
+                </InputLeftElement>
+                <Input
+                  id="totp"
+                  name="otp"
+                  placeholder={t("login.otp-tips")}
+                  value={opt()}
+                  onInput={(e) => {
+                    const code = e.currentTarget.value
+                    setOpt(code)
+                    if (/^\d{6}$/.test(code)) {
+                      void Login()
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") Login()
+                  }}
+                  bgColor={inputBg()}
+                  rounded="$lg"
+                  pl="$10"
+                  size="lg"
+                />
+              </InputGroup>
+            }
+          >
+            <InputGroup w="$full">
+              <InputLeftElement>
+                <Icon as={IoPersonOutline} color="$neutral8" />
+              </InputLeftElement>
+              <Input
+                name="username"
+                placeholder={t("login.username-tips")}
+                value={username()}
+                onInput={(e) => setUsername(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") Login()
+                }}
+                bgColor={inputBg()}
+                rounded="$lg"
+                pl="$10"
+                size="lg"
+              />
+            </InputGroup>
+
+            <Show when={!useauthn()}>
+              <InputGroup w="$full">
+                <InputLeftElement>
+                  <Icon as={IoLockClosedOutline} color="$neutral8" />
+                </InputLeftElement>
+                <Input
+                  name="password"
+                  placeholder={t("login.password-tips")}
+                  type="password"
+                  value={password()}
+                  onInput={(e) => setPassword(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") isRegister() ? Register() : Login()
+                  }}
+                  bgColor={inputBg()}
+                  rounded="$lg"
+                  pl="$10"
+                  size="lg"
+                />
+              </InputGroup>
+            </Show>
+
+            <Show when={isRegister()}>
+              <InputGroup w="$full">
+                <InputLeftElement>
+                  <Icon as={IoLockClosedOutline} color="$neutral8" />
+                </InputLeftElement>
+                <Input
+                  name="confirm_password"
+                  placeholder={t("login.confirm_password")}
+                  type="password"
+                  value={confirm()}
+                  onInput={(e) => setConfirm(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") Register()
+                  }}
+                  bgColor={inputBg()}
+                  rounded="$lg"
+                  pl="$10"
+                  size="lg"
+                />
+              </InputGroup>
+            </Show>
+
+            <Show when={!isRegister()}>
+              <Flex
+                w="$full"
+                fontSize="$xs"
+                color="$neutral10"
+                justifyContent="space-between"
+                alignItems="center"
+                px="$1"
+              >
+                <Checkbox
+                  size="sm"
+                  checked={remember() === "true"}
+                  onChange={() =>
+                    setRemember(remember() === "true" ? "false" : "true")
+                  }
+                >
+                  {t("login.remember")}
+                </Checkbox>
+                <Text
+                  as="a"
+                  target="_blank"
+                  href={t("login.forget_url")}
+                  cursor="pointer"
+                  _hover={{ color: "$info9" }}
+                >
+                  {t("login.forget")}
+                </Text>
+              </Flex>
+            </Show>
+          </Show>
+
+          <Button
+            w="$full"
+            size="lg"
+            rounded="$lg"
+            loading={isRegister() ? regLoading() : loading()}
+            onClick={() => (isRegister() ? Register() : Login())}
+            colorScheme="info"
+            fontWeight="$semibold"
+          >
+            {isRegister() ? t("login.register") : t("login.login")}
+          </Button>
+
+          <Show when={getSettingBool("register_enabled")}>
+            <Text
+              fontSize="$sm"
+              cursor="pointer"
+              color="$info9"
+              onClick={() => setIsRegister(!isRegister())}
+              _hover={{ textDecoration: "underline" }}
+            >
+              {isRegister()
+                ? t("login.back_to_login")
+                : t("login.no_account_register")}
+            </Text>
+          </Show>
+
+          <Show when={ldapLoginEnabled && !isRegister()}>
+            <Checkbox
+              size="sm"
+              w="$full"
+              checked={useLdap() === true}
+              onChange={() => setUseLdap(!useLdap())}
+            >
+              {ldapLoginTips}
+            </Checkbox>
+          </Show>
+
+          <Show when={getSettingBool("allow_mounted")}>
+            <Button
+              w="$full"
+              variant="ghost"
+              colorScheme="neutral"
+              fontSize="$sm"
+              fontWeight="$normal"
               onClick={() => {
-                if (needOpt()) {
-                  setOpt("")
-                } else {
-                  setUsername("")
-                  setPassword("")
-                }
+                changeToken()
+                to(
+                  decodeURIComponent(searchParams.redirect || base_path || "/"),
+                  true,
+                )
               }}
             >
-              {t("login.clear")}
+              {t("login.use_guest")} →
             </Button>
           </Show>
-          <Button w="$full" loading={loading()} onClick={Login}>
-            {t("login.login")}
-          </Button>
-        </HStack>
-        <Show when={ldapLoginEnabled}>
-          <Checkbox
-            w="$full"
-            checked={useLdap() === true}
-            onChange={() => setUseLdap(!useLdap())}
-          >
-            {ldapLoginTips}
-          </Checkbox>
-        </Show>
-        <Button
-          w="$full"
-          colorScheme="accent"
-          onClick={() => {
-            changeToken()
-            to(
-              decodeURIComponent(searchParams.redirect || base_path || "/"),
-              true,
-            )
-          }}
-        >
-          {t("login.use_guest")}
-        </Button>
+        </VStack>
+
+        <Divider my="$5" borderColor={dividerColor()} />
+
         <Flex
-          mt="$2"
-          justifyContent="space-evenly"
+          justifyContent="center"
           alignItems="center"
-          color="$neutral10"
-          w="$full"
+          gap="$3"
+          color={iconColor()}
         >
           <SwitchLanguageWhite />
           <SwitchColorMode />
@@ -364,14 +515,14 @@ const Login = () => {
           <Show when={AuthnSignEnabled}>
             <Icon
               cursor="pointer"
-              boxSize="$8"
+              boxSize="$7"
               as={IoFingerPrint}
-              p="$0_5"
               onclick={AuthnSwitch}
+              _hover={{ color: "$info9" }}
             />
           </Show>
         </Flex>
-      </VStack>
+      </Box>
       <LoginBg />
     </Center>
   )

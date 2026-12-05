@@ -1,4 +1,6 @@
 import { VStack } from "@hope-ui/solid"
+import { Show } from "solid-js"
+import { useRouter } from "~/hooks"
 import { Nav } from "./Nav"
 import { Obj } from "./Obj"
 import { Readme } from "./Readme"
@@ -6,6 +8,7 @@ import { Container } from "./Container"
 import { Sidebar } from "./Sidebar"
 
 export const Body = () => {
+  const { isShare } = useRouter()
   return (
     <Container>
       <VStack
@@ -18,7 +21,9 @@ export const Body = () => {
         gap="$4"
       >
         <Readme files={["header.md", "top.md", "index.md"]} fromMeta="header" />
-        <Nav />
+        <Show when={!isShare()}>
+          <Nav />
+        </Show>
         <Obj />
         <Readme
           files={["readme.md", "footer.md", "bottom.md"]}

@@ -44,4 +44,18 @@ export interface Storage {
   mount_details?: MountDetails
 }
 
-export type Addition = Record<string, string | boolean | number>
+export interface QrLoginState {
+  browserid: string
+  client: string
+  clientfrom: string
+  lang: string
+  pass_version: string
+  pcftoken: string
+  reg_source: string
+  seq: number
+  uuid: string
+  page_url: string
+  qrcode?: string
+}
+
+export type Addition = Record<string, string | boolean | number | QrLoginState>

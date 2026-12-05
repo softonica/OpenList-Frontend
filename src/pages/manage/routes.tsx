@@ -32,6 +32,10 @@ const hide_routes: Route[] = [
     component: lazy(() => import("./users/AddOrEdit")),
   },
   {
+    to: "/roles/edit/:id",
+    component: lazy(() => import("./roles/AddOrEdit")),
+  },
+  {
     to: "/metas/add",
     component: lazy(() => import("./metas/AddOrEdit")),
   },

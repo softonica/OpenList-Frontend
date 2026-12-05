@@ -42,9 +42,12 @@
     "encode_batch": "Encode Batch",
     "encode_jobs": "Encode Jobs",
     "plugins": "Plugins",
-    "seed": "Seed"
+    "seed": "Seed",
+    "roles": "Roles",
+    "stats": "Stats",
+    "statistic": "Statistic"
   },
-  "title": "OpenList Management",
+  "title": "Gofile Management",
   "media_lib": {
     "base_title": "Media Basics",
     "base_desc": "Master switch, Emby / OpenSubsonic endpoints and app keys",
@@ -124,11 +127,11 @@
   },
   "encode_batch": {
     "title": "Encode Batch",
-    "desc": "Scan a folder, then queue encode jobs for every matching video file. Output defaults to the input folder.",
+    "desc": "Scan matching video files directly inside the input folder, then queue encode jobs for all of them. Enable subfolders only when needed. Output defaults to the input folder.",
     "input_folder": "Input folder",
     "output_folder": "Output folder",
     "choose": "Choose",
-    "recursive": "Recursive (max depth 3)",
+    "recursive": "Include subfolders (max depth 3)",
     "extensions": "Extensions",
     "scan": "Scan",
     "scanning": "Scanning...",
@@ -173,5 +176,43 @@
   "add_storage-tips": "You may need to fill in some information in the newly opened tab.",
   "messenger-tips": "You may need to fill in some information on this tab as prompted.",
   "load_default_setting": "Load default settings",
-  "load_default_setting_success": "Loaded successfully, not saved"
+  "load_default_setting_success": "Loaded successfully, not saved",
+  "stats": {
+    "overview": "Overview",
+    "total_users": "Total Users",
+    "total_shares": "Total Shares",
+    "active": "active",
+    "total_accesses": "Total Accesses",
+    "downloads_today": "Downloads Today",
+    "bandwidth_today": "Bandwidth Today",
+    "rate_limit_hits": "Rate-Limit Hits",
+    "quota_hits": "Quota Hits",
+    "today": "Today (UTC)",
+    "traffic_14_days": "Bandwidth (last 14 days)",
+    "top_shares": "Top Shares",
+    "share_id": "Share ID",
+    "accessed": "Accessed",
+    "status": "Status",
+    "remark": "Remark",
+    "no_data": "No data yet"
+  },
+  "statistic": {
+    "storage_usage": "Storage Usage",
+    "used_of_total": "Used of Total",
+    "used": "Used",
+    "quota": "Quota",
+    "available": "Available",
+    "unlimited": "Unlimited",
+    "unlimited_desc": "{{used}} used (no quota limit)",
+    "percent": "{{percent}}% used",
+    "used_of": "{{used}} of {{total}}",
+    "full": "Quota full",
+    "refresh": "Refresh",
+    "bandwidth_usage": "Bandwidth Usage",
+    "bandwidth_today": "Download Bandwidth Today",
+    "bandwidth_used": "Used (today)",
+    "bandwidth_limit": "Daily Limit",
+    "bandwindow": "Resets daily (UTC) — share downloads & own downloads",
+    "no_data": "No data yet"
+  }
 }

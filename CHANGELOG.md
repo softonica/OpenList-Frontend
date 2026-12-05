@@ -94,6 +94,20 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Fixed
 
+- **Encode Batch tidak pernah mulai karena wajib pilih file** — tombol Start
+  di `/@manage/tasks/encode-batch` hanya aktif jika ada file yang dicentang,
+  sehingga setelah scan batch tidak pernah mengirim `POST /api/fs/encode`.
+  Mode batch kini mengirim semua file hasil scan tanpa seleksi manual, dengan
+  indikator "Menunggu slot" dan percobaan ulang otomatis (15 detik) saat server
+  membalas HTTP 429 karena batas job aktif per pengguna; badge hasil per file
+  juga menampilkan pesan error server. Implementasi:
+  `src/pages/manage/tasks/EncodeBatch.tsx`, `src/lang/{en,id}/manage.json`.
+- **Scan Encode Batch ikut mengambil file dari subfolder** — opsi rekursif
+  sebelumnya aktif secara default, sehingga semua video di subfolder ikut masuk
+  daftar encode. Scan sekarang hanya mengambil file langsung di folder input;
+  subfolder hanya dipindai jika pengguna mencentang "Sertakan subfolder".
+  Implementasi: `src/pages/manage/tasks/EncodeBatch.tsx`,
+  `src/lang/{en,id}/manage.json`.
 - **Stabilitas seleksi drag, klik item, dan pelepasan drag di luar viewport** —
   `drag-selection-state.ts` mengelola state drag dengan TTL 300ms dan
   listener reset otomatis pada `mouseup`, `pointercancel`, `touchend`,

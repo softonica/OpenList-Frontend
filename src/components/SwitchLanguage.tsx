@@ -17,6 +17,13 @@ import { Portal } from "solid-js/web"
 
 const [fetchingLang, setFetchingLang] = createSignal(false)
 
+// Sort languages: Indonesian first, then the rest alphabetically
+const sortedLanguages = [...languages].sort((a, b) => {
+  if (a.code === "id") return -1
+  if (b.code === "id") return 1
+  return a.lang.localeCompare(b.lang)
+})
+
 export const SwitchLanguage = <C extends ElementType = "button">(
   props: MenuTriggerProps<C>,
 ) => {
@@ -26,11 +33,7 @@ export const SwitchLanguage = <C extends ElementType = "button">(
   }
 
   if (!localStorage.getItem("lang")) {
-    switchLang(
-      languages.find((l) => l.code === navigator.language)
-        ? navigator.language
-        : "en",
-    )
+    switchLang("id")
   }
 
   return (
@@ -38,7 +41,7 @@ export const SwitchLanguage = <C extends ElementType = "button">(
       <Menu>
         <MenuTrigger cursor="pointer" {...props} />
         <MenuContent>
-          <For each={languages}>
+          <For each={sortedLanguages}>
             {(lang, i) => (
               <MenuItem
                 onSelect={() => {

@@ -2,6 +2,8 @@
   "obj": {
     "name": "Name",
     "size": "Size",
+    "type": "Type",
+    "created": "Created",
     "modified": "Modified",
     "count": {
       "count": "{{folders}} folders, {{files}} files in total",
@@ -14,6 +16,12 @@
   },
   "preview": {
     "download": "Download",
+    "file_information": "File Information",
+    "qr_download": "QR Download",
+    "scan_to_download": "Scan with your phone camera to download.",
+    "bandwidth_today": "Bandwidth Today",
+    "used": "Used",
+    "unlimited": "Unlimited",
     "failed_load_img": "Failed to load image",
     "open_with": "Open with ...",
     "play_with": "Play with ...",
@@ -65,6 +73,7 @@
   "input_password": "Please input password",
   "toolbar": {
     "more": "More",
+    "job": "Job",
     "refresh": "Refresh",
     "toggle_theme": "Toggle Theme",
     "switch_lang": "Switch Language",
@@ -365,7 +374,7 @@
     "success": "Download completed"
   },
   "footer": {
-    "powered_by": "Powered by OpenList",
+    "powered_by": "Powered by Gofile",
     "manage": "Manage"
   },
   "search": {

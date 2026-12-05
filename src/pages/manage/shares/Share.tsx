@@ -5,12 +5,11 @@ import {
   handleResp,
   handleRespWithNotifySuccess,
   makeTemplateData,
-  matchTemplate,
   notify,
   r,
 } from "~/utils"
 import { DeletePopover } from "../common/DeletePopover"
-import { getSetting, me } from "~/store"
+import { me } from "~/store"
 import { Show } from "solid-js"
 
 interface ShareProps {
@@ -143,14 +142,9 @@ export function ShareListItem(props: ShareProps) {
           <Button
             colorScheme="primary"
             onClick={() => {
-              const templateData = makeTemplateData(props.share, {
-                site_title: getSetting("site_title"),
-              })
-              const msg = matchTemplate(
-                getSetting("share_summary_content"),
-                templateData,
+              copy(
+                `${makeTemplateData(props.share).base_url}/@s/${props.share.id}`,
               )
-              copy(msg)
             }}
           >
             {t("shares.copy_msg")}

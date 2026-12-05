@@ -1,6 +1,7 @@
 import "~/utils/zip-stream.js"
 import streamSaver from "streamsaver"
 import { getLinkByDirAndObj, useRouter, useT } from "~/hooks"
+import { authFetchHeaders } from "~/utils/download"
 import { fsList, joinBase, pathBase, pathJoin } from "~/utils"
 import { password, selectedObjs as _selectedObjs } from "~/store"
 import { createSignal, For, Show } from "solid-js"
@@ -114,7 +115,7 @@ const PackageDownload = (props: { onClose: () => void }) => {
           }
           const url = it.value.url
           // console.log(name, url);
-          return fetch(url).then((res) => {
+          return fetch(url, { headers: authFetchHeaders() }).then((res) => {
             if (!res.ok) {
               throw new Error(
                 `Failed to fetch ${name}: ${res.status} ${res.statusText}`,
