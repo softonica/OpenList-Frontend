@@ -14,6 +14,7 @@ import {
   BsBucket,
   BsHddNetwork,
   BsArrowLeftRight,
+  BsHddStack,
 } from "solid-icons/bs"
 import { FiLogIn } from "solid-icons/fi"
 import { SiMetabase } from "solid-icons/si"
@@ -117,6 +118,12 @@ export const side_menu_items: SideMenuItem[] = [
         component: () => <CommonSettings group={Group.TRANSCODE} />,
       },
       {
+        title: "manage.sidemenu.encode",
+        icon: BsCameraFill,
+        to: "/@manage/settings/encode",
+        component: () => <CommonSettings group={Group.ENCODE} />,
+      },
+      {
         title: "manage.sidemenu.other",
         icon: BsMedium,
         to: "/@manage/settings/other",
@@ -137,6 +144,20 @@ export const side_menu_items: SideMenuItem[] = [
         to: "/@manage/tasks/offline_download",
         role: UserRole.GENERAL,
         component: lazy(() => import("./tasks/offline_download")),
+      },
+      {
+        title: "manage.sidemenu.encode_batch",
+        icon: IoCopy,
+        to: "/@manage/tasks/encode-batch",
+        role: UserRole.GENERAL,
+        component: lazy(() => import("./tasks/EncodeBatch")),
+      },
+      {
+        title: "manage.sidemenu.encode_jobs",
+        icon: BsHddStack,
+        to: "/@manage/tasks/encode",
+        role: UserRole.ADMIN,
+        component: lazy(() => import("./tasks/Encode")),
       },
       // {
       //   title: "manage.sidemenu.aria2",

@@ -8,6 +8,34 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Added
 
+- **UI Encode Batch (user)** — halaman Tasks → Encode Batch
+  (`/@manage/tasks/encode-batch`, role General) untuk memindai file video
+  dalam folder (rekursif maks. kedalaman 3, maks. 500 file), memilih file, dan
+  mengantrekan job encode dengan profil sederhana (codec, CRF, preset, mode
+  audio/subtitle, hapus sumber). Output default-nya folder input dengan
+  peringatan replace-in-place; job dipantau tiap 3 detik dan bisa dibatalkan.
+  Ditambahkan komponen reusable `FolderPicker`. Implementasi:
+  `src/pages/manage/tasks/EncodeBatch.tsx`, `src/components/FolderPicker.tsx`,
+  `src/components/index.ts`, `src/pages/manage/sidemenu_items.tsx`,
+  `src/lang/{en,id}/manage.json`.
+
+- **Tutorial Remote Encode Worker di About** — halaman About kini berisi
+  panduan deploy remote encode worker (prasyarat, secret/mode, build,
+  work-dir/font, perintah manual, systemd/NSSM, firewall/TLS, verifikasi,
+  troubleshooting, rotasi/revoke) dalam bahasa Indonesia dan responsif.
+  Implementasi: `src/pages/manage/About.tsx`.
+
+- **UI admin Encode** — grup setting `ENCODE` (grup 18) kini dimuat dan
+  ditampilkan di halaman Settings → Encode, lengkap dengan label/tips untuk
+  seluruh key `encode_*` (EN/ID) dan opsi untuk preset, tune, audio, serta
+  subtitle. Ditambahkan halaman Tasks → Encode Jobs
+  (`/@manage/tasks/encode`) untuk admin memantau job encode (ID, status,
+  sumber, output, progres, kecepatan/ETA, error), refresh otomatis tiap 3
+  detik, dan tombol batal untuk status aktif. Implementasi:
+  `src/types/setting.ts`, `src/pages/manage/sidemenu_items.tsx`,
+  `src/pages/manage/tasks/Encode.tsx`,
+  `src/lang/{en,id}/manage.json`, `src/lang/{en,id}/settings.json`.
+
 - **Form storage: login TeraBox via QR** — saat driver `Terabox` dipilih
   dengan field Cookie kosong (atau cookie lama kadaluarsa), klik tombol
   simpan menampilkan **popup gambar QR TeraBox** (dibaca dari error

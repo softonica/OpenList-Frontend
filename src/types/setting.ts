@@ -15,6 +15,7 @@ export enum Group {
   TRAFFIC,
   MEDIA,
   TRANSCODE,
+  ENCODE,
 }
 export enum Flag {
   PUBLIC,
