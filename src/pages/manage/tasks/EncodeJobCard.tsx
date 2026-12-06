@@ -20,7 +20,15 @@ import {
   BsPlayFill,
   BsXCircle,
 } from "solid-icons/bs"
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import type { EncodeJob, EncodeStatus } from "~/types/encode"
 import {
   estimatedFinalBytes,
@@ -150,6 +158,14 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
   const [confirmingCancel, setConfirmingCancel] = createSignal(false)
   const [segmentCount, setSegmentCount] = createSignal(40)
 
+  createEffect(
+    on(
+      () => [props.job.id, props.job.status],
+      () => setConfirmingCancel(false),
+      { defer: true },
+    ),
+  )
+
   onMount(() => {
     const media = window.matchMedia("(max-width: 639px)")
     const update = () => setSegmentCount(media.matches ? 20 : 40)
@@ -252,7 +268,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
   const subline = () => {
     switch (status()) {
       case "pending":
-        return props.queuePosition !== undefined
+        return isFiniteNumber(props.queuePosition)
           ? `Menunggu slot · antrean #${props.queuePosition}`
           : "Menunggu slot"
       case "downloading":
@@ -293,9 +309,6 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
   }
 
   const speedText = () => {
-    if (status() === "paused") {
-      return "—"
-    }
     const fps = isFiniteNumber(props.job.fps)
       ? `${
           props.job.fps >= 10
@@ -321,7 +334,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
   }
 
   const etaText = () => {
-    if (status() === "paused" || status() === "uploading") {
+    if (status() === "uploading") {
       return "—"
     }
     return formatEta(props.job.eta)
@@ -403,6 +416,14 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
 
   const canPause = () => props.pauseSupported && status() === "encoding"
   const canResume = () => props.pauseSupported && status() === "paused"
+
+  const statsColumns = () =>
+    status() === "paused"
+      ? {
+          "@initial": "repeat(2, minmax(0, 1fr))",
+          "@sm": "repeat(3, minmax(0, 1fr))",
+        }
+      : "repeat(auto-fit, minmax(96px, 1fr))"
 
   return (
     <VStack
@@ -505,31 +526,34 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
 
       <Box
         w="$full"
-        css={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(96px, 1fr))",
-          gap: "$3",
-        }}
+        display="grid"
+        gridTemplateColumns={statsColumns()}
+        gap="$3"
       >
         <Show
-          when={
-            status() === "encoding" ||
-            status() === "paused" ||
-            status() === "uploading"
-          }
+          when={status() === "paused"}
           fallback={
-            <>
-              <Stat label="Antrean" value={queueText()} />
-              <Stat label="Dibuat" value={createdText()} />
-              <Stat label="Sumber" value={sourceText()} />
-            </>
+            <Show
+              when={status() === "encoding" || status() === "uploading"}
+              fallback={
+                <>
+                  <Stat label="Antrean" value={queueText()} />
+                  <Stat label="Dibuat" value={createdText()} />
+                  <Stat label="Sumber" value={sourceText()} />
+                </>
+              }
+            >
+              <Stat label="Progres" value={progressText()} />
+              <Stat label="Frame" value={frameText()} />
+              <Stat label="Kecepatan" value={speedText()} />
+              <Stat label="Ukuran" value={sizeText()} />
+              <Stat label="Sisa" value={etaText()} />
+            </Show>
           }
         >
           <Stat label="Progres" value={progressText()} />
           <Stat label="Frame" value={frameText()} />
-          <Stat label="Kecepatan" value={speedText()} />
           <Stat label="Ukuran" value={sizeText()} />
-          <Stat label="Sisa" value={etaText()} />
         </Show>
       </Box>
 
