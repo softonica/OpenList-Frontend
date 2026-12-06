@@ -8,6 +8,16 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Added
 
+- **Kartu film-strip job encode aktif + pause/resume** — halaman Tasks → Encode
+  kini menampilkan job aktif sebagai kartu film-strip independen dengan varian
+  `encoding`/`waiting`/`paused`/`uploading`, ringkasan slot `x/y slot`, banner
+  paused (“… tugas dijeda menahan slot …”), metrik media (progres, frame,
+  fps/ETA, ukuran, hemat ruang), status paused “Menahan slot”, serta aksi
+  pause/resume satuan maupun bulk. Kartu memakai ID stabil (tanpa remount atau
+  reordering), dilengkapi filter/sort/paginasi, dan key i18n `encode_admin`
+  EN/ID. Implementasi: `src/pages/manage/tasks/Encode.tsx`, tipe/request/store
+  encode, `src/lang/{en,id}/manage.json`.
+
 - **UI Encode Batch (user)** — halaman Tasks → Encode Batch
   (`/@manage/tasks/encode-batch`, role General) untuk memindai file video
   dalam folder (rekursif maks. kedalaman 3, maks. 500 file), memilih file, dan
@@ -58,6 +68,11 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
   (mis. menjadi General) yang membuat akses publik/share rusak.
 
 ### Changed
+
+- **Rekonsiliasi store dan guard bulk pause job encode** — daftar job encode
+  direkonsiliasi per `id` (mempertahankan urutan dan state kartu), paginasi
+  dipertahankan saat refresh, dan bulk pause hanya mengirim job yang benar-benar
+  berstatus `encoding`; pause/resume memperbarui kartu di tempat tanpa reorder.
 
 - **Suite test `pnpm test` diperluas untuk logika UI file manager** —
   menambahkan 6 file test baru (`drag-selection-state.test.js`,
