@@ -20,7 +20,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore, reconcile } from "solid-js/store"
 import { Paginator, SelectWrapper } from "~/components"
 import { useFetch, useManageTitle, useT } from "~/hooks"
 import type { EncodeJob, EncodeOverview, EncodeStatus } from "~/types/encode"
@@ -436,13 +436,11 @@ const Encode = () => {
     handleResp(jobsResp, (data) => {
       const incoming = data ?? []
       const ids = new Set(incoming.map((job) => job.id))
-      setJobs(() => {
-        const next: Record<string, EncodeJob> = {}
-        for (const job of incoming) {
-          next[job.id] = job
-        }
-        return next
-      })
+      const next: Record<string, EncodeJob> = {}
+      for (const job of incoming) {
+        next[job.id] = job
+      }
+      setJobs(reconcile(next))
       const active = incoming.filter((job) => isActive(job.status))
       setOrder((prev) => orderJobIds(prev, active, activeSort()))
       setSelected((prev) => new Set([...prev].filter((id) => ids.has(id))))
@@ -496,6 +494,7 @@ const Encode = () => {
   const counts = () => overview()?.counts ?? fallbackCounts()
 
   const capacity = () => overview()?.capacity ?? 0
+  const pauseSupported = () => overview()?.pause_supported ?? false
   const occupied = () =>
     (counts().downloading ?? 0) +
     (counts().encoding ?? 0) +
@@ -606,8 +605,10 @@ const Encode = () => {
   const isIndeterminate = createMemo(() => someSelected() && !allSelected())
 
   const canPauseSelected = () =>
+    pauseSupported() &&
     selectedActiveIds().some((id) => jobs[id].status === "encoding")
   const canResumeSelected = () =>
+    pauseSupported() &&
     selectedActiveIds().some((id) => jobs[id].status === "paused")
 
   const pausedIds = createMemo(() =>
@@ -910,38 +911,40 @@ const Encode = () => {
             indeterminate={isIndeterminate()}
             onChange={(e: any) => toggleSelectAll(e.target.checked as boolean)}
           />
-          <Button
-            colorScheme="warning"
-            loading={bulkLoading()}
-            disabled={bulkLoading() || !canPauseSelected()}
-            onClick={() =>
-              void runBulk(
-                selectedActiveIds().filter(
-                  (id) => jobs[id].status === "encoding",
-                ),
-                pauseJob,
-                "dijeda",
-              )
-            }
-          >
-            Jeda terpilih
-          </Button>
-          <Button
-            colorScheme="accent"
-            loading={bulkLoading()}
-            disabled={bulkLoading() || !canResumeSelected()}
-            onClick={() =>
-              void runBulk(
-                selectedActiveIds().filter(
-                  (id) => jobs[id].status === "paused",
-                ),
-                resumeJob,
-                "dilanjutkan",
-              )
-            }
-          >
-            Lanjutkan terpilih
-          </Button>
+          <Show when={pauseSupported()}>
+            <Button
+              colorScheme="warning"
+              loading={bulkLoading()}
+              disabled={bulkLoading() || !canPauseSelected()}
+              onClick={() =>
+                void runBulk(
+                  selectedActiveIds().filter(
+                    (id) => jobs[id].status === "encoding",
+                  ),
+                  pauseJob,
+                  "dijeda",
+                )
+              }
+            >
+              Jeda terpilih
+            </Button>
+            <Button
+              colorScheme="accent"
+              loading={bulkLoading()}
+              disabled={bulkLoading() || !canResumeSelected()}
+              onClick={() =>
+                void runBulk(
+                  selectedActiveIds().filter(
+                    (id) => jobs[id].status === "paused",
+                  ),
+                  resumeJob,
+                  "dilanjutkan",
+                )
+              }
+            >
+              Lanjutkan terpilih
+            </Button>
+          </Show>
           <Button
             colorScheme="danger"
             loading={bulkLoading()}
@@ -996,7 +999,7 @@ const Encode = () => {
                 <EncodeJobCard
                   job={jobs[id]}
                   queuePosition={queuePositions()[id]}
-                  pauseSupported={overview()?.pause_supported ?? false}
+                  pauseSupported={pauseSupported()}
                   selected={selected().has(id)}
                   expanded={expanded().has(id)}
                   onToggleSelected={(value) => toggleSelected(id, value)}
