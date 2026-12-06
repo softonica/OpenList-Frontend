@@ -1,5 +1,6 @@
 import {
   Badge,
+  Box,
   Button,
   Checkbox,
   Flex,
@@ -19,39 +20,32 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import { Paginator } from "~/components"
+import { createStore } from "solid-js/store"
+import { Paginator, SelectWrapper } from "~/components"
 import { useFetch, useManageTitle, useT } from "~/hooks"
+import type { EncodeJob, EncodeOverview, EncodeStatus } from "~/types/encode"
 import { formatDuration, PEmptyResp, PResp } from "~/types"
 import { handleResp, notify, r } from "~/utils"
+import { orderJobIds } from "~/utils/encodeFormat"
+import EncodeJobCard from "./EncodeJobCard"
 
-interface EncodeJob {
-  id: string
-  owner_id?: string
-  status: string
-  source_path: string
-  dst_dir?: string
-  dst_name?: string
-  output_path?: string
-  profile: unknown
-  threads_requested?: number
-  threads_effective?: number
-  progress: number
-  speed?: string
-  eta: number
-  error_code?: string
-  error?: string
-  source_outcome?: string
-  created_at: string
-  started_at?: string
-  finished_at?: string
-}
+const activeStatuses: EncodeStatus[] = [
+  "pending",
+  "downloading",
+  "encoding",
+  "paused",
+  "uploading",
+]
+const isActive = (status: EncodeStatus) => activeStatuses.includes(status)
 
-const activeStatuses = ["pending", "downloading", "encoding", "uploading"]
-const isActive = (status: string) => activeStatuses.includes(status)
-const pageSize = 20
+const activePageSize = 10
+const finishedPageSize = 20
+
+type ActiveSort = "active" | "newest"
+type SortKey = "created_at" | "status" | "progress"
 
 const statusColor = (
-  status: string,
+  status: EncodeStatus,
 ): "neutral" | "info" | "warning" | "success" | "danger" => {
   switch (status) {
     case "pending":
@@ -61,43 +55,19 @@ const statusColor = (
       return "info"
     case "encoding":
       return "warning"
-    case "completed":
     case "done":
       return "success"
     case "failed":
     case "cancelled":
-    case "canceled":
       return "danger"
     default:
       return "neutral"
   }
 }
 
-type SortKey = "created_at" | "status" | "progress"
-type SectionKind = "active" | "finished"
-
-interface SectionProps {
-  title: string
-  jobs: () => EncodeJob[]
-  kind: SectionKind
-  selected: () => Set<string>
-  expanded: () => Set<string>
-  sortKey: () => SortKey
-  sortReverse: () => boolean
-  onSort: (key: SortKey) => void
-  onToggleSelected: (id: string, value: boolean) => void
-  onToggleExpanded: (id: string) => void
-  onRefresh: () => void
-  refreshLoading: () => boolean
-  onOperateSelected: (ids: string[]) => void
-  operateLoading: () => boolean
-  onCancelOne: (id: string) => void
-  cancelLoading: () => boolean
-  onDeleteOne: (id: string) => void
-  deleteLoading: () => boolean
-  onClearFinished?: () => void
-  clearLoading?: () => boolean
-}
+const outputPath = (job: EncodeJob) =>
+  job.output_path || [job.dst_dir, job.dst_name].filter(Boolean).join("/")
+const pathText = (value?: string) => value || "-"
 
 const headerProps = {
   fontWeight: "bold",
@@ -114,11 +84,55 @@ const cellProps = {
   },
 }
 
-const outputPath = (job: EncodeJob) =>
-  job.output_path || [job.dst_dir, job.dst_name].filter(Boolean).join("/")
-const pathText = (value?: string) => value || "-"
+const slotLabel = (status?: EncodeStatus) => {
+  switch (status) {
+    case "encoding":
+      return "Encoding"
+    case "paused":
+      return "Dijeda"
+    case "downloading":
+      return "Mengunduh"
+    case "uploading":
+      return "Mengunggah"
+    default:
+      return "Bebas"
+  }
+}
 
-const EncodeJobsSection = (props: SectionProps) => {
+const slotColor = (status?: EncodeStatus) => {
+  switch (status) {
+    case "encoding":
+      return "$accent9"
+    case "paused":
+      return "$warning9"
+    case "downloading":
+    case "uploading":
+      return "$info9"
+    default:
+      return "transparent"
+  }
+}
+
+interface FinishedSectionProps {
+  jobs: () => EncodeJob[]
+  selected: () => Set<string>
+  expanded: () => Set<string>
+  sortKey: () => SortKey
+  sortReverse: () => boolean
+  onSort: (key: SortKey) => void
+  onToggleSelected: (id: string, value: boolean) => void
+  onToggleExpanded: (id: string) => void
+  onRefresh: () => void
+  refreshLoading: () => boolean
+  onDeleteSelected: (ids: string[]) => void
+  deleteSelectedLoading: () => boolean
+  onDeleteOne: (id: string) => void
+  deleteLoading: () => boolean
+  onClearFinished: () => void
+  clearLoading: () => boolean
+}
+
+const FinishedJobsSection = (props: FinishedSectionProps) => {
   const t = useT()
   const [filterValue, setFilterValue] = createSignal("")
   const [filter, setFilter] = createSignal(new RegExp(""))
@@ -144,8 +158,8 @@ const EncodeJobsSection = (props: SectionProps) => {
       )
   })
   const paged = createMemo(() => {
-    const start = (page() - 1) * pageSize
-    return filtered().slice(start, start + pageSize)
+    const start = (page() - 1) * finishedPageSize
+    return filtered().slice(start, start + finishedPageSize)
   })
   const selectedInSection = createMemo(() =>
     filtered().filter((job) => props.selected().has(job.id)),
@@ -179,38 +193,32 @@ const EncodeJobsSection = (props: SectionProps) => {
 
   return (
     <VStack w="$full" alignItems="start" spacing="$2">
-      <Heading size="lg">{props.title}</Heading>
+      <Heading size="lg">{t("manage.encode_admin.finished_jobs")}</Heading>
       <HStack gap="$2" flexWrap="wrap">
-        <Show when={props.kind === "finished"}>
-          <Button
-            colorScheme="accent"
-            loading={props.refreshLoading()}
-            onClick={() => props.onRefresh()}
-          >
-            {t("global.refresh")}
-          </Button>
-          <Show when={props.onClearFinished}>
-            <Button
-              colorScheme="danger"
-              loading={props.clearLoading?.() ?? false}
-              disabled={filtered().length === 0}
-              onClick={() => props.onClearFinished?.()}
-            >
-              {t("manage.encode_admin.clear_finished")}
-            </Button>
-          </Show>
-        </Show>
+        <Button
+          colorScheme="accent"
+          loading={props.refreshLoading()}
+          onClick={() => props.onRefresh()}
+        >
+          {t("global.refresh")}
+        </Button>
+        <Button
+          colorScheme="danger"
+          loading={props.clearLoading()}
+          disabled={filtered().length === 0}
+          onClick={() => props.onClearFinished()}
+        >
+          {t("manage.encode_admin.clear_finished")}
+        </Button>
         <Button
           colorScheme="warning"
-          loading={props.operateLoading()}
+          loading={props.deleteSelectedLoading()}
           disabled={selectedInSection().length === 0}
           onClick={() =>
-            props.onOperateSelected(selectedInSection().map((job) => job.id))
+            props.onDeleteSelected(selectedInSection().map((job) => job.id))
           }
         >
-          {props.kind === "active"
-            ? t("tasks.cancel_selected")
-            : t("tasks.delete_selected")}
+          {t("tasks.delete_selected")}
         </Button>
         <Input
           width="auto"
@@ -331,28 +339,14 @@ const EncodeJobsSection = (props: SectionProps) => {
                   >
                     {t("manage.encode_admin.details")}
                   </Button>
-                  <Show
-                    when={props.kind === "active"}
-                    fallback={
-                      <Button
-                        size="xs"
-                        colorScheme="danger"
-                        loading={props.deleteLoading()}
-                        onClick={() => props.onDeleteOne(job.id)}
-                      >
-                        {t("manage.encode_admin.delete")}
-                      </Button>
-                    }
+                  <Button
+                    size="xs"
+                    colorScheme="danger"
+                    loading={props.deleteLoading()}
+                    onClick={() => props.onDeleteOne(job.id)}
                   >
-                    <Button
-                      size="xs"
-                      colorScheme="danger"
-                      loading={props.cancelLoading()}
-                      onClick={() => props.onCancelOne(job.id)}
-                    >
-                      {t("manage.encode_admin.cancel")}
-                    </Button>
-                  </Show>
+                    {t("manage.encode_admin.delete")}
+                  </Button>
                 </Flex>
               </HStack>
               <Show when={props.expanded().has(job.id)}>
@@ -390,7 +384,7 @@ const EncodeJobsSection = (props: SectionProps) => {
       </VStack>
       <Paginator
         total={filtered().length}
-        defaultPageSize={pageSize}
+        defaultPageSize={finishedPageSize}
         onChange={(p) => {
           setPage(p)
         }}
@@ -403,34 +397,71 @@ const Encode = () => {
   const t = useT()
   useManageTitle("manage.sidemenu.encode_jobs")
 
-  const [loading, get] = useFetch((): PResp<EncodeJob[]> =>
+  const [loading, getJobs] = useFetch((): PResp<EncodeJob[]> =>
     r.get("/admin/encode/jobs"),
   )
-  const [jobs, setJobs] = createSignal<EncodeJob[]>([])
+  const [, getOverview] = useFetch((): PResp<EncodeOverview> =>
+    r.get("/admin/encode/overview"),
+  )
+
+  const [jobs, setJobs] = createStore<Record<string, EncodeJob>>({})
+  const [order, setOrder] = createSignal<string[]>([])
+  const [overview, setOverview] = createSignal<EncodeOverview | null>(null)
   const [selected, setSelected] = createSignal<Set<string>>(new Set())
   const [expanded, setExpanded] = createSignal<Set<string>>(new Set())
+  const [activeSort, setActiveSort] = createSignal<ActiveSort>("active")
   const [sortKey, setSortKey] = createSignal<SortKey>("created_at")
   const [sortReverse, setSortReverse] = createSignal(false)
+  const [activePage, setActivePage] = createSignal(1)
+  const [bulkLoading, setBulkLoading] = createSignal(false)
 
-  const pruneToExisting = (current: Set<string>) => {
-    const ids = new Set(jobs().map((job) => job.id))
-    return new Set([...current].filter((id) => ids.has(id)))
+  let resetActivePaginator: (() => void) | undefined
+  const resetActivePage = () => {
+    resetActivePaginator?.()
+    setActivePage(1)
   }
 
   const refresh = async () => {
-    const resp = await get()
-    handleResp(resp, (data) => {
-      setJobs(data ?? [])
-      setSelected((prev) => pruneToExisting(prev))
-      setExpanded((prev) => pruneToExisting(prev))
+    // Start both requests together; overview never blocks the job list.
+    const overviewTask = getOverview().then((overviewResp) => {
+      handleResp(
+        overviewResp,
+        (data) => setOverview(data ?? null),
+        () => setOverview(null),
+        true,
+        false,
+      )
     })
+    const jobsResp = await getJobs()
+    handleResp(jobsResp, (data) => {
+      const incoming = data ?? []
+      const ids = new Set(incoming.map((job) => job.id))
+      setJobs(() => {
+        const next: Record<string, EncodeJob> = {}
+        for (const job of incoming) {
+          next[job.id] = job
+        }
+        return next
+      })
+      const active = incoming.filter((job) => isActive(job.status))
+      setOrder((prev) => orderJobIds(prev, active, activeSort()))
+      setSelected((prev) => new Set([...prev].filter((id) => ids.has(id))))
+      setExpanded((prev) => new Set([...prev].filter((id) => ids.has(id))))
+    })
+    await overviewTask
   }
   refresh()
   const interval = setInterval(refresh, 3000)
   onCleanup(() => clearInterval(interval))
 
-  const [cancelLoading, cancel] = useFetch((job_id: string): PEmptyResp =>
+  const [cancelLoading, cancelJob] = useFetch((job_id: string): PEmptyResp =>
     r.post("/admin/encode/cancel", { job_id }),
+  )
+  const [, pauseJob] = useFetch((job_id: string): PEmptyResp =>
+    r.post("/admin/encode/pause", { job_id }),
+  )
+  const [, resumeJob] = useFetch((job_id: string): PEmptyResp =>
+    r.post("/admin/encode/resume", { job_id }),
   )
   const [deleteLoading, deleteJobsFetch] = useFetch(
     (
@@ -441,7 +472,6 @@ const Encode = () => {
   const [clearLoading, clearFinished] = useFetch(
     (): PResp<{ deleted: number }> => r.post("/admin/encode/clear", {}),
   )
-  const [operateLoading, setOperateLoading] = createSignal(false)
 
   const notifyIndividualError = (msg: Record<string, string>) => {
     Object.entries(msg).forEach(([key, value]) => {
@@ -449,16 +479,253 @@ const Encode = () => {
     })
   }
 
-  const cancelJob = async (id: string) => {
-    const resp = await cancel(id)
+  const activeIds = createMemo(() =>
+    order().filter((id) => {
+      const job = jobs[id]
+      return job !== undefined && isActive(job.status)
+    }),
+  )
+
+  const fallbackCounts = createMemo(() => {
+    const result: Partial<Record<EncodeStatus, number>> = {}
+    for (const job of Object.values(jobs)) {
+      result[job.status] = (result[job.status] ?? 0) + 1
+    }
+    return result
+  })
+  const counts = () => overview()?.counts ?? fallbackCounts()
+
+  const capacity = () => overview()?.capacity ?? 0
+  const occupied = () =>
+    (counts().downloading ?? 0) +
+    (counts().encoding ?? 0) +
+    (counts().paused ?? 0) +
+    (counts().uploading ?? 0)
+  const showSlots = () => overview() !== null && capacity() > 0
+  const slotDots = () =>
+    Array.from({ length: Math.max(0, capacity()) }, (_, index) => index)
+  const slotOccupants = createMemo(() => {
+    const statuses: EncodeStatus[] = []
+    const add = (status: EncodeStatus) => {
+      const count = counts()[status] ?? 0
+      for (let index = 0; index < count; index++) {
+        statuses.push(status)
+      }
+    }
+    add("encoding")
+    add("paused")
+    add("downloading")
+    add("uploading")
+    return statuses
+  })
+
+  const summaryText = () => {
+    const parts: string[] = []
+    const encoding = counts().encoding ?? 0
+    const paused = counts().paused ?? 0
+    const waiting = (counts().pending ?? 0) + (counts().downloading ?? 0)
+    if (encoding > 0) {
+      parts.push(`${encoding} encoding`)
+    }
+    if (paused > 0) {
+      parts.push(`${paused} dijeda`)
+    }
+    if (waiting > 0) {
+      parts.push(`${waiting} menunggu`)
+    }
+    return parts.length > 0 ? parts.join(" · ") : "Tidak ada job aktif"
+  }
+
+  const pausedCount = () => counts().paused ?? 0
+  const pendingCount = () => counts().pending ?? 0
+  const showBanner = () => pausedCount() > 0 && pendingCount() > 0
+
+  const queuePositions = createMemo(() => {
+    const pending = Object.values(jobs)
+      .filter((job) => job.status === "pending")
+      .sort((a, b) => {
+        const diff = Date.parse(a.created_at) - Date.parse(b.created_at)
+        return Number.isNaN(diff) || diff === 0
+          ? a.id.localeCompare(b.id)
+          : diff
+      })
+    const positions: Record<string, number> = {}
+    pending.forEach((job, index) => {
+      positions[job.id] = index + 1
+    })
+    return positions
+  })
+
+  const [filterValue, setFilterValue] = createSignal("")
+  const [filter, setFilter] = createSignal(new RegExp(""))
+  const [filterFailed, setFilterFailed] = createSignal(false)
+  createEffect(() => {
+    try {
+      setFilter(new RegExp(filterValue()))
+      setFilterFailed(false)
+    } catch (_) {
+      setFilterFailed(true)
+    }
+  })
+
+  const activeFilteredIds = createMemo(() => {
+    const re = filter()
+    return activeIds().filter((id) => {
+      const job = jobs[id]
+      return re.test(
+        `${job.id} ${job.status} ${job.source_path} ${outputPath(job)}`,
+      )
+    })
+  })
+  const pagedActiveIds = createMemo(() => {
+    const start = (activePage() - 1) * activePageSize
+    return activeFilteredIds().slice(start, start + activePageSize)
+  })
+
+  createEffect(() => {
+    const pages = Math.max(
+      1,
+      Math.ceil(activeFilteredIds().length / activePageSize),
+    )
+    if (activePage() > pages) {
+      setActivePage(pages)
+    }
+  })
+
+  const selectedActiveIds = createMemo(() =>
+    activeFilteredIds().filter((id) => selected().has(id)),
+  )
+  const allSelected = createMemo(
+    () =>
+      activeFilteredIds().length > 0 &&
+      activeFilteredIds().every((id) => selected().has(id)),
+  )
+  const someSelected = createMemo(() =>
+    activeFilteredIds().some((id) => selected().has(id)),
+  )
+  const isIndeterminate = createMemo(() => someSelected() && !allSelected())
+
+  const canPauseSelected = () =>
+    selectedActiveIds().some((id) => jobs[id].status === "encoding")
+  const canResumeSelected = () =>
+    selectedActiveIds().some((id) => jobs[id].status === "paused")
+
+  const pausedIds = createMemo(() =>
+    activeIds().filter((id) => jobs[id].status === "paused"),
+  )
+
+  const allActiveExpanded = createMemo(
+    () =>
+      activeFilteredIds().length > 0 &&
+      activeFilteredIds().every((id) => expanded().has(id)),
+  )
+
+  const toggleSelected = (id: string, value: boolean) => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (value) {
+        next.add(id)
+      } else {
+        next.delete(id)
+      }
+      return next
+    })
+  }
+
+  const toggleExpanded = (id: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) {
+        next.delete(id)
+      } else {
+        next.add(id)
+      }
+      return next
+    })
+  }
+
+  const toggleSelectAll = (value: boolean) => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      for (const id of activeFilteredIds()) {
+        if (value) {
+          next.add(id)
+        } else {
+          next.delete(id)
+        }
+      }
+      return next
+    })
+  }
+
+  const toggleExpandAll = () => {
+    const target = !allActiveExpanded()
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      for (const id of activeFilteredIds()) {
+        if (target) {
+          next.add(id)
+        } else {
+          next.delete(id)
+        }
+      }
+      return next
+    })
+  }
+
+  const changeActiveSort = (value: ActiveSort) => {
+    setActiveSort(value)
+    const active = Object.values(jobs).filter((job) => isActive(job.status))
+    setOrder(orderJobIds([], active, value))
+    resetActivePage()
+  }
+
+  const runOne = async (id: string, action: (id: string) => PEmptyResp) => {
+    const resp = await action(id)
     handleResp(
       resp,
       () => {
-        notify.success(t("manage.encode_admin.cancelled"))
-        refresh()
+        void refresh()
       },
-      () => notify.error(t("manage.encode_admin.cancel_failed")),
+      (message) => notify.error(`${id}: ${message}`),
+      true,
+      false,
     )
+  }
+
+  const runBulk = async (
+    ids: string[],
+    action: (id: string) => PEmptyResp,
+    verb: string,
+  ) => {
+    if (ids.length === 0) {
+      return
+    }
+    setBulkLoading(true)
+    const errors: Record<string, string> = {}
+    for (const id of ids) {
+      const resp = await action(id)
+      if (resp.code !== 200) {
+        errors[id] = resp.message
+      }
+    }
+    setBulkLoading(false)
+    notifyIndividualError(errors)
+    const succeeded = ids.length - Object.keys(errors).length
+    if (succeeded > 0) {
+      notify.success(`${succeeded} job ${verb}`)
+    }
+    await refresh()
+  }
+
+  const resumeAllPaused = () =>
+    void runBulk(pausedIds(), resumeJob, "dilanjutkan")
+
+  const cancelAllPaused = () => {
+    if (!window.confirm("Batalkan semua job yang sedang dijeda?")) {
+      return
+    }
+    void runBulk(pausedIds(), cancelJob, "dibatalkan")
   }
 
   const deleteJobs = async (ids: string[]) => {
@@ -487,24 +754,6 @@ const Encode = () => {
     )
   }
 
-  const operateSelected = async (kind: SectionKind, ids: string[]) => {
-    if (kind === "finished") {
-      await deleteJobs(ids)
-      return
-    }
-    setOperateLoading(true)
-    const errors: Record<string, string> = {}
-    for (const id of ids) {
-      const resp = await cancel(id)
-      if (resp.code !== 200) {
-        errors[id] = resp.message
-      }
-    }
-    setOperateLoading(false)
-    notifyIndividualError(errors)
-    refresh()
-  }
-
   const onClearFinished = async () => {
     const resp = await clearFinished()
     handleResp(
@@ -517,30 +766,6 @@ const Encode = () => {
       },
       () => notify.error(t("manage.encode_admin.delete_failed")),
     )
-  }
-
-  const toggleSelected = (id: string, value: boolean) => {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (value) {
-        next.add(id)
-      } else {
-        next.delete(id)
-      }
-      return next
-    })
-  }
-
-  const toggleExpanded = (id: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) {
-        next.delete(id)
-      } else {
-        next.add(id)
-      }
-      return next
-    })
   }
 
   const onSort = (key: SortKey) => {
@@ -584,47 +809,11 @@ const Encode = () => {
     }
   }
 
-  const activeJobs = createMemo(() =>
-    jobs()
-      .filter((job) => isActive(job.status))
-      .sort(sorter),
-  )
   const finishedJobs = createMemo(() =>
-    jobs()
+    Object.values(jobs)
       .filter((job) => !isActive(job.status))
       .sort(sorter),
   )
-
-  const sectionProps = (
-    kind: SectionKind,
-    list: () => EncodeJob[],
-  ): SectionProps => ({
-    title:
-      kind === "active"
-        ? t("manage.encode_admin.active_jobs")
-        : t("manage.encode_admin.finished_jobs"),
-    jobs: list,
-    kind,
-    selected,
-    expanded,
-    sortKey,
-    sortReverse,
-    onSort,
-    onToggleSelected: toggleSelected,
-    onToggleExpanded: toggleExpanded,
-    onRefresh: () => void refresh(),
-    refreshLoading: () => !!loading(),
-    onOperateSelected: (ids) => void operateSelected(kind, ids),
-    operateLoading: () =>
-      kind === "active" ? operateLoading() : !!deleteLoading(),
-    onCancelOne: (id) => void cancelJob(id),
-    cancelLoading: () => !!cancelLoading(),
-    onDeleteOne: (id) => void deleteJobs([id]),
-    deleteLoading: () => !!deleteLoading(),
-    onClearFinished:
-      kind === "finished" ? () => void onClearFinished() : undefined,
-    clearLoading: kind === "finished" ? () => !!clearLoading() : undefined,
-  })
 
   return (
     <VStack w="$full" alignItems="start" spacing="$4">
@@ -634,8 +823,222 @@ const Encode = () => {
           {t("manage.encode_admin.desc")}
         </Text>
       </VStack>
-      <EncodeJobsSection {...sectionProps("active", activeJobs)} />
-      <EncodeJobsSection {...sectionProps("finished", finishedJobs)} />
+
+      <VStack w="$full" alignItems="stretch" spacing="$3">
+        <VStack w="$full" alignItems="start" spacing="$2">
+          <Heading size="lg">{t("manage.encode_admin.active_jobs")}</Heading>
+          <HStack
+            w="$full"
+            flexWrap="wrap"
+            gap="$3"
+            alignItems="center"
+            justifyContent="space-between"
+          >
+            <Text fontSize="$sm" color="$neutral11">
+              {summaryText()}
+            </Text>
+            <Show when={showSlots()}>
+              <HStack spacing="$2" alignItems="center">
+                <Text fontSize="$sm" color="$neutral11">
+                  {Math.min(occupied(), capacity())}/{capacity()} slot
+                </Text>
+                <HStack spacing="$1" alignItems="center">
+                  <For each={slotDots()}>
+                    {(index) => {
+                      const status = () => slotOccupants()[index]
+                      return (
+                        <Box
+                          w="10px"
+                          h="10px"
+                          rounded="$full"
+                          bg={slotColor(status())}
+                          borderWidth={status() ? "0" : "1px"}
+                          borderColor="$neutral7"
+                          title={slotLabel(status())}
+                        />
+                      )
+                    }}
+                  </For>
+                </HStack>
+              </HStack>
+            </Show>
+          </HStack>
+          <Show when={showBanner()}>
+            <Box
+              w="$full"
+              p="$3"
+              rounded="$lg"
+              borderWidth="1px"
+              borderColor="$warning7"
+              bg="$warning2"
+              role="alert"
+            >
+              <HStack flexWrap="wrap" gap="$2" alignItems="center">
+                <Text fontSize="$sm" flex="1">
+                  {pausedCount()} job dijeda menahan slot. {pendingCount()} job
+                  menunggu tidak akan berjalan sampai job dijeda dilanjutkan
+                  atau dibatalkan.
+                </Text>
+                <Button
+                  size="sm"
+                  colorScheme="accent"
+                  loading={bulkLoading()}
+                  disabled={bulkLoading()}
+                  onClick={resumeAllPaused}
+                >
+                  Lanjutkan semua
+                </Button>
+                <Button
+                  size="sm"
+                  colorScheme="danger"
+                  loading={bulkLoading()}
+                  disabled={bulkLoading()}
+                  onClick={cancelAllPaused}
+                >
+                  Batalkan yang dijeda
+                </Button>
+              </HStack>
+            </Box>
+          </Show>
+        </VStack>
+
+        <HStack gap="$2" flexWrap="wrap" alignItems="center">
+          <Checkbox
+            aria-label="Pilih semua job aktif"
+            disabled={activeFilteredIds().length === 0}
+            checked={allSelected()}
+            indeterminate={isIndeterminate()}
+            onChange={(e: any) => toggleSelectAll(e.target.checked as boolean)}
+          />
+          <Button
+            colorScheme="warning"
+            loading={bulkLoading()}
+            disabled={bulkLoading() || !canPauseSelected()}
+            onClick={() =>
+              void runBulk(
+                selectedActiveIds().filter(
+                  (id) => jobs[id].status === "encoding",
+                ),
+                pauseJob,
+                "dijeda",
+              )
+            }
+          >
+            Jeda terpilih
+          </Button>
+          <Button
+            colorScheme="accent"
+            loading={bulkLoading()}
+            disabled={bulkLoading() || !canResumeSelected()}
+            onClick={() =>
+              void runBulk(
+                selectedActiveIds().filter(
+                  (id) => jobs[id].status === "paused",
+                ),
+                resumeJob,
+                "dilanjutkan",
+              )
+            }
+          >
+            Lanjutkan terpilih
+          </Button>
+          <Button
+            colorScheme="danger"
+            loading={bulkLoading()}
+            disabled={bulkLoading() || selectedActiveIds().length === 0}
+            onClick={() =>
+              void runBulk(selectedActiveIds(), cancelJob, "dibatalkan")
+            }
+          >
+            Batalkan terpilih
+          </Button>
+          <Button
+            colorScheme="neutral"
+            disabled={activeFilteredIds().length === 0}
+            onClick={toggleExpandAll}
+          >
+            {allActiveExpanded() ? "Tutup semua" : "Buka semua"}
+          </Button>
+          <Input
+            width="auto"
+            placeholder={t("tasks.filter")}
+            value={filterValue()}
+            onInput={(e: any) => {
+              setFilterValue(e.target.value as string)
+              resetActivePage()
+            }}
+            invalid={filterFailed()}
+          />
+          <SelectWrapper
+            size="sm"
+            value={activeSort()}
+            onChange={changeActiveSort}
+            options={[
+              { value: "active", label: "Aktif dulu" },
+              { value: "newest", label: "Terbaru" },
+            ]}
+          />
+        </HStack>
+
+        <Show
+          when={activeFilteredIds().length > 0}
+          fallback={
+            <Text color="$neutral11" p="$2">
+              {filterValue()
+                ? "Tidak ada job aktif yang cocok dengan filter"
+                : "Belum ada job encode aktif"}
+            </Text>
+          }
+        >
+          <VStack w="$full" alignItems="stretch" spacing="$3">
+            <For each={pagedActiveIds()}>
+              {(id) => (
+                <EncodeJobCard
+                  job={jobs[id]}
+                  queuePosition={queuePositions()[id]}
+                  pauseSupported={overview()?.pause_supported ?? false}
+                  selected={selected().has(id)}
+                  expanded={expanded().has(id)}
+                  onToggleSelected={(value) => toggleSelected(id, value)}
+                  onToggleExpanded={() => toggleExpanded(id)}
+                  onPause={() => void runOne(id, pauseJob)}
+                  onResume={() => void runOne(id, resumeJob)}
+                  onCancel={() => void runOne(id, cancelJob)}
+                />
+              )}
+            </For>
+            <Paginator
+              total={activeFilteredIds().length}
+              defaultPageSize={activePageSize}
+              setResetCallback={(callback) => {
+                resetActivePaginator = callback
+              }}
+              onChange={(p) => {
+                setActivePage(p)
+              }}
+            />
+          </VStack>
+        </Show>
+      </VStack>
+
+      <FinishedJobsSection
+        jobs={finishedJobs}
+        selected={selected}
+        expanded={expanded}
+        sortKey={sortKey}
+        sortReverse={sortReverse}
+        onSort={onSort}
+        onToggleSelected={toggleSelected}
+        onToggleExpanded={toggleExpanded}
+        onRefresh={() => void refresh()}
+        refreshLoading={() => !!loading()}
+        onDeleteSelected={(ids) => void deleteJobs(ids)}
+        deleteSelectedLoading={() => !!deleteLoading()}
+        onDeleteOne={(id) => void deleteJobs([id])}
+        deleteLoading={() => !!deleteLoading()}
+        onClearFinished={() => void onClearFinished()}
+        clearLoading={() => !!clearLoading()}
+      />
     </VStack>
   )
 }
