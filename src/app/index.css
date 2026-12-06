@@ -53,3 +53,40 @@
 .hope-notification__list {
   width: unset;
 }
+
+/* Encode job card film strip */
+@keyframes encode-strip-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scaleY(0.72);
+  }
+}
+
+@keyframes encode-strip-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.encode-strip-pulse {
+  animation: encode-strip-pulse 1.4s ease-in-out infinite;
+}
+
+.encode-strip-shimmer {
+  animation: encode-strip-shimmer 1.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .encode-strip-pulse,
+  .encode-strip-shimmer {
+    animation: none;
+  }
+}
