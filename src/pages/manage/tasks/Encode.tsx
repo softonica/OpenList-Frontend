@@ -84,21 +84,6 @@ const cellProps = {
   },
 }
 
-const slotLabel = (status?: EncodeStatus) => {
-  switch (status) {
-    case "encoding":
-      return "Encoding"
-    case "paused":
-      return "Dijeda"
-    case "downloading":
-      return "Mengunduh"
-    case "uploading":
-      return "Mengunggah"
-    default:
-      return "Bebas"
-  }
-}
-
 const slotColor = (status?: EncodeStatus) => {
   switch (status) {
     case "encoding":
@@ -397,6 +382,21 @@ const Encode = () => {
   const t = useT()
   useManageTitle("manage.sidemenu.encode_jobs")
 
+  const slotLabel = (status?: EncodeStatus) => {
+    switch (status) {
+      case "encoding":
+        return t("manage.encode_admin.status_encoding")
+      case "paused":
+        return t("manage.encode_admin.status_paused")
+      case "downloading":
+        return t("manage.encode_admin.status_downloading")
+      case "uploading":
+        return t("manage.encode_admin.status_uploading")
+      default:
+        return t("manage.encode_admin.slot_free")
+    }
+  }
+
   const [loading, getJobs] = useFetch((): PResp<EncodeJob[]> =>
     r.get("/admin/encode/jobs"),
   )
@@ -519,21 +519,26 @@ const Encode = () => {
   })
 
   const summaryText = () => {
-    const parts: string[] = []
     const encoding = counts().encoding ?? 0
     const paused = counts().paused ?? 0
-    const waiting = (counts().pending ?? 0) + (counts().downloading ?? 0)
-    if (encoding > 0) {
-      parts.push(`${encoding} encoding`)
+    const pending = counts().pending ?? 0
+    const downloading = counts().downloading ?? 0
+    const waiting = pending + downloading
+    if (encoding + paused + waiting === 0) {
+      return t("manage.encode_admin.active_empty")
     }
-    if (paused > 0) {
-      parts.push(`${paused} dijeda`)
-    }
-    if (waiting > 0) {
-      parts.push(`${waiting} menunggu`)
-    }
-    return parts.length > 0 ? parts.join(" · ") : "Tidak ada job aktif"
+    return t("manage.encode_admin.active_summary", {
+      running: encoding,
+      paused,
+      waiting,
+    })
   }
+
+  const pendingDetail = () =>
+    t("manage.encode_admin.summary_pending_detail", {
+      pending: counts().pending ?? 0,
+      downloading: counts().downloading ?? 0,
+    })
 
   const pausedCount = () => counts().paused ?? 0
   const pendingCount = () => counts().pending ?? 0
@@ -587,7 +592,7 @@ const Encode = () => {
       Math.ceil(activeFilteredIds().length / activePageSize),
     )
     if (activePage() > pages) {
-      setActivePage(pages)
+      resetActivePage()
     }
   })
 
@@ -681,14 +686,33 @@ const Encode = () => {
     resetActivePage()
   }
 
-  const runOne = async (id: string, action: (id: string) => PEmptyResp) => {
+  const jobErrorMessage = (message: string) =>
+    message.includes("ENCODE_PAUSE_NOT_READY")
+      ? t("manage.encode_admin.pause_not_ready")
+      : message
+
+  const runOne = async (
+    id: string,
+    action: (id: string) => PEmptyResp,
+    failureKey?: string,
+  ) => {
     const resp = await action(id)
     handleResp(
       resp,
       () => {
         void refresh()
       },
-      (message) => notify.error(`${id}: ${message}`),
+      (message) => {
+        if (failureKey) {
+          if (message.includes("ENCODE_PAUSE_NOT_READY")) {
+            notify.error(t("manage.encode_admin.pause_not_ready"))
+          } else {
+            notify.error(`${t(failureKey)}: ${message}`)
+          }
+          return
+        }
+        notify.error(`${id}: ${message}`)
+      },
       true,
       false,
     )
@@ -697,7 +721,7 @@ const Encode = () => {
   const runBulk = async (
     ids: string[],
     action: (id: string) => PEmptyResp,
-    verb: string,
+    successKey: string,
   ) => {
     if (ids.length === 0) {
       return
@@ -707,26 +731,26 @@ const Encode = () => {
     for (const id of ids) {
       const resp = await action(id)
       if (resp.code !== 200) {
-        errors[id] = resp.message
+        errors[id] = jobErrorMessage(resp.message)
       }
     }
     setBulkLoading(false)
     notifyIndividualError(errors)
     const succeeded = ids.length - Object.keys(errors).length
     if (succeeded > 0) {
-      notify.success(`${succeeded} job ${verb}`)
+      notify.success(t(successKey, { count: succeeded }))
     }
     await refresh()
   }
 
   const resumeAllPaused = () =>
-    void runBulk(pausedIds(), resumeJob, "dilanjutkan")
+    void runBulk(pausedIds(), resumeJob, "manage.encode_admin.bulk_resumed")
 
   const cancelAllPaused = () => {
-    if (!window.confirm("Batalkan semua job yang sedang dijeda?")) {
+    if (!window.confirm(t("manage.encode_admin.confirm_cancel_paused"))) {
       return
     }
-    void runBulk(pausedIds(), cancelJob, "dibatalkan")
+    void runBulk(pausedIds(), cancelJob, "manage.encode_admin.bulk_cancelled")
   }
 
   const deleteJobs = async (ids: string[]) => {
@@ -835,13 +859,16 @@ const Encode = () => {
             alignItems="center"
             justifyContent="space-between"
           >
-            <Text fontSize="$sm" color="$neutral11">
+            <Text fontSize="$sm" color="$neutral11" title={pendingDetail()}>
               {summaryText()}
             </Text>
             <Show when={showSlots()}>
               <HStack spacing="$2" alignItems="center">
                 <Text fontSize="$sm" color="$neutral11">
-                  {Math.min(occupied(), capacity())}/{capacity()} slot
+                  {t("manage.encode_admin.slots", {
+                    used: Math.min(occupied(), capacity()),
+                    capacity: capacity(),
+                  })}
                 </Text>
                 <HStack spacing="$1" alignItems="center">
                   <For each={slotDots()}>
@@ -876,19 +903,22 @@ const Encode = () => {
             >
               <HStack flexWrap="wrap" gap="$2" alignItems="center">
                 <Text fontSize="$sm" flex="1">
-                  {pausedCount()} job dijeda menahan slot. {pendingCount()} job
-                  menunggu tidak akan berjalan sampai job dijeda dilanjutkan
-                  atau dibatalkan.
+                  {t("manage.encode_admin.paused_banner", {
+                    paused: pausedCount(),
+                    pending: pendingCount(),
+                  })}
                 </Text>
-                <Button
-                  size="sm"
-                  colorScheme="accent"
-                  loading={bulkLoading()}
-                  disabled={bulkLoading()}
-                  onClick={resumeAllPaused}
-                >
-                  Lanjutkan semua
-                </Button>
+                <Show when={pauseSupported()}>
+                  <Button
+                    size="sm"
+                    colorScheme="accent"
+                    loading={bulkLoading()}
+                    disabled={bulkLoading()}
+                    onClick={resumeAllPaused}
+                  >
+                    {t("manage.encode_admin.pause_all")}
+                  </Button>
+                </Show>
                 <Button
                   size="sm"
                   colorScheme="danger"
@@ -896,7 +926,7 @@ const Encode = () => {
                   disabled={bulkLoading()}
                   onClick={cancelAllPaused}
                 >
-                  Batalkan yang dijeda
+                  {t("manage.encode_admin.cancel_paused_all")}
                 </Button>
               </HStack>
             </Box>
@@ -905,7 +935,7 @@ const Encode = () => {
 
         <HStack gap="$2" flexWrap="wrap" alignItems="center">
           <Checkbox
-            aria-label="Pilih semua job aktif"
+            aria-label={t("manage.encode_admin.select_all")}
             disabled={activeFilteredIds().length === 0}
             checked={allSelected()}
             indeterminate={isIndeterminate()}
@@ -922,11 +952,11 @@ const Encode = () => {
                     (id) => jobs[id].status === "encoding",
                   ),
                   pauseJob,
-                  "dijeda",
+                  "manage.encode_admin.bulk_paused",
                 )
               }
             >
-              Jeda terpilih
+              {t("manage.encode_admin.pause_selected")}
             </Button>
             <Button
               colorScheme="accent"
@@ -938,11 +968,11 @@ const Encode = () => {
                     (id) => jobs[id].status === "paused",
                   ),
                   resumeJob,
-                  "dilanjutkan",
+                  "manage.encode_admin.bulk_resumed",
                 )
               }
             >
-              Lanjutkan terpilih
+              {t("manage.encode_admin.resume_selected")}
             </Button>
           </Show>
           <Button
@@ -950,20 +980,25 @@ const Encode = () => {
             loading={bulkLoading()}
             disabled={bulkLoading() || selectedActiveIds().length === 0}
             onClick={() =>
-              void runBulk(selectedActiveIds(), cancelJob, "dibatalkan")
+              void runBulk(
+                selectedActiveIds(),
+                cancelJob,
+                "manage.encode_admin.bulk_cancelled",
+              )
             }
           >
-            Batalkan terpilih
+            {t("manage.encode_admin.cancel_selected")}
           </Button>
           <Button
             colorScheme="neutral"
             disabled={activeFilteredIds().length === 0}
             onClick={toggleExpandAll}
           >
-            {allActiveExpanded() ? "Tutup semua" : "Buka semua"}
+            {allActiveExpanded() ? t("tasks.fold_all") : t("tasks.expand_all")}
           </Button>
           <Input
             width="auto"
+            aria-label={t("manage.encode_admin.filter_active")}
             placeholder={t("tasks.filter")}
             value={filterValue()}
             onInput={(e: any) => {
@@ -974,11 +1009,18 @@ const Encode = () => {
           />
           <SelectWrapper
             size="sm"
+            ariaLabel={t("manage.encode_admin.sort_active_label")}
             value={activeSort()}
             onChange={changeActiveSort}
             options={[
-              { value: "active", label: "Aktif dulu" },
-              { value: "newest", label: "Terbaru" },
+              {
+                value: "active",
+                label: t("manage.encode_admin.sort_active"),
+              },
+              {
+                value: "newest",
+                label: t("manage.encode_admin.sort_newest"),
+              },
             ]}
           />
         </HStack>
@@ -988,8 +1030,8 @@ const Encode = () => {
           fallback={
             <Text color="$neutral11" p="$2">
               {filterValue()
-                ? "Tidak ada job aktif yang cocok dengan filter"
-                : "Belum ada job encode aktif"}
+                ? t("manage.encode_admin.active_empty_filter")
+                : t("manage.encode_admin.active_empty")}
             </Text>
           }
         >
@@ -1004,8 +1046,20 @@ const Encode = () => {
                   expanded={expanded().has(id)}
                   onToggleSelected={(value) => toggleSelected(id, value)}
                   onToggleExpanded={() => toggleExpanded(id)}
-                  onPause={() => void runOne(id, pauseJob)}
-                  onResume={() => void runOne(id, resumeJob)}
+                  onPause={() =>
+                    void runOne(
+                      id,
+                      pauseJob,
+                      "manage.encode_admin.pause_failed",
+                    )
+                  }
+                  onResume={() =>
+                    void runOne(
+                      id,
+                      resumeJob,
+                      "manage.encode_admin.resume_failed",
+                    )
+                  }
                   onCancel={() => void runOne(id, cancelJob)}
                 />
               )}

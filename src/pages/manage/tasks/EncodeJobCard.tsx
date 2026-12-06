@@ -29,6 +29,7 @@ import {
   onMount,
   Show,
 } from "solid-js"
+import { useT } from "~/hooks"
 import type { EncodeJob, EncodeStatus } from "~/types/encode"
 import {
   estimatedFinalBytes,
@@ -50,15 +51,15 @@ export interface EncodeJobCardProps {
   onCancel: () => void
 }
 
-const STATUS_LABEL: Record<EncodeStatus, string> = {
-  pending: "Menunggu",
-  downloading: "Mengunduh",
-  encoding: "Encoding",
-  paused: "Dijeda",
-  uploading: "Mengunggah",
-  done: "Selesai",
-  failed: "Gagal",
-  cancelled: "Dibatalkan",
+const STATUS_KEY: Record<EncodeStatus, string> = {
+  pending: "manage.encode_admin.status_waiting",
+  downloading: "manage.encode_admin.status_downloading",
+  encoding: "manage.encode_admin.status_encoding",
+  paused: "manage.encode_admin.status_paused",
+  uploading: "manage.encode_admin.status_uploading",
+  done: "manage.encode_admin.status_done",
+  failed: "manage.encode_admin.status_failed",
+  cancelled: "manage.encode_admin.status_cancelled",
 }
 
 const STATUS_COLOR: Record<
@@ -155,6 +156,7 @@ const Detail = (props: DetailProps) => (
 )
 
 export default function EncodeJobCard(props: EncodeJobCardProps) {
+  const t = useT()
   const [confirmingCancel, setConfirmingCancel] = createSignal(false)
   const [segmentCount, setSegmentCount] = createSignal(40)
 
@@ -182,7 +184,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
   const emptySegmentBg = useColorModeValue("$neutral9", "$neutral7")
 
   const status = () => props.job.status
-  const statusLabel = () => STATUS_LABEL[status()] ?? status()
+  const statusLabel = () => t(STATUS_KEY[status()] ?? status())
   const statusColor = () => STATUS_COLOR[status()] ?? "neutral"
 
   const progress = () => {
@@ -269,24 +271,29 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
     switch (status()) {
       case "pending":
         return isFiniteNumber(props.queuePosition)
-          ? `Menunggu slot · antrean #${props.queuePosition}`
-          : "Menunggu slot"
+          ? `${t("manage.encode_admin.waiting_slot")} · ${t(
+              "manage.encode_admin.queue_position",
+              { n: props.queuePosition },
+            )}`
+          : t("manage.encode_admin.waiting_slot")
       case "downloading":
-        return "Mengunduh sumber"
+        return t("manage.encode_admin.downloading_source")
       case "encoding":
-        return "Sedang encode"
+        return t("manage.encode_admin.encoding_now")
       case "paused":
-        return "Dijeda"
+        return t("manage.encode_admin.status_paused")
       case "uploading":
-        return "Mengunggah hasil"
+        return t("manage.encode_admin.uploading_output")
       case "done":
-        return "Selesai"
+        return t("manage.encode_admin.status_done")
       case "failed":
         return props.job.error_code
-          ? `Gagal · ${props.job.error_code}`
-          : "Gagal"
+          ? `${t("manage.encode_admin.status_failed")} · ${
+              props.job.error_code
+            }`
+          : t("manage.encode_admin.status_failed")
       case "cancelled":
-        return "Dibatalkan"
+        return t("manage.encode_admin.status_cancelled")
       default:
         return status()
     }
@@ -359,56 +366,83 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
         if (isFiniteNumber(source) && source > 0 && estimate) {
           const savings = Math.round((1 - estimate / source) * 100)
           if (Number.isFinite(savings) && savings >= 0) {
-            parts.push(`Hemat ~${savings}%`)
+            parts.push(
+              t("manage.encode_admin.space_saved", {
+                percent: savings,
+                source: getFileSize(source),
+                output: getFileSize(estimate),
+              }),
+            )
           }
         }
-        if (isFiniteNumber(source) && source > 0) {
-          parts.push(`Sumber ${getFileSize(source)}`)
-        }
-        if (estimate) {
-          parts.push(`Estimasi ~${getFileSize(estimate)}`)
+        if (parts.length === 0) {
+          if (isFiniteNumber(source) && source > 0) {
+            parts.push(
+              t("manage.encode_admin.source_size", {
+                size: getFileSize(source),
+              }),
+            )
+          }
+          if (estimate) {
+            parts.push(
+              t("manage.encode_admin.estimated_size", {
+                size: getFileSize(estimate),
+              }),
+            )
+          }
         }
         return parts.join(" · ")
       }
       case "paused": {
         const since = formatLocal(props.job.paused_at)
+        const held = t("manage.encode_admin.slot_held")
         return since
-          ? `Dijeda sejak ${since} · menahan slot`
-          : "Dijeda · menahan slot"
+          ? `${t("manage.encode_admin.paused_since", {
+              time: since,
+            })} · ${held}`
+          : `${t("manage.encode_admin.status_paused")} · ${held}`
       }
       case "pending": {
         const parts: string[] = []
         if (isFiniteNumber(props.queuePosition)) {
-          parts.push(`Antrean #${props.queuePosition}`)
+          parts.push(
+            t("manage.encode_admin.queue_position", {
+              n: props.queuePosition,
+            }),
+          )
         }
         const created = formatLocal(props.job.created_at)
         if (created) {
-          parts.push(`Dibuat ${created}`)
+          parts.push(t("manage.encode_admin.created_at", { time: created }))
         }
         return parts.join(" · ")
       }
       case "downloading": {
         const bytes = props.job.source_bytes
         const size =
-          isFiniteNumber(bytes) && bytes > 0 ? ` · ${getFileSize(bytes)}` : ""
-        return `Mengunduh sumber${size}`
+          isFiniteNumber(bytes) && bytes > 0 ? getFileSize(bytes) : undefined
+        const label = t("manage.encode_admin.downloading_source")
+        return size ? `${label} · ${size}` : label
       }
       case "uploading": {
         const bytes = props.job.output_bytes
         const size =
-          isFiniteNumber(bytes) && bytes > 0 ? ` · ${getFileSize(bytes)}` : ""
-        return `Mengunggah hasil${size}`
+          isFiniteNumber(bytes) && bytes > 0 ? getFileSize(bytes) : undefined
+        const label = t("manage.encode_admin.uploading_output")
+        return size ? `${label} · ${size}` : label
       }
       case "done": {
         const finished = formatLocal(props.job.finished_at)
-        return finished ? `Selesai · ${finished}` : "Selesai"
+        return finished
+          ? t("manage.encode_admin.done_at", { time: finished })
+          : t("manage.encode_admin.status_done")
       }
       case "failed":
         return props.job.error_code
           ? `${props.job.error_code}: ${props.job.error || ""}`.trim()
-          : props.job.error || "Gagal"
+          : props.job.error || t("manage.encode_admin.status_failed")
       case "cancelled":
-        return "Dibatalkan"
+        return t("manage.encode_admin.status_cancelled")
       default:
         return ""
     }
@@ -441,6 +475,9 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
       <Flex w="$full" alignItems="flex-start" gap="$3">
         <Checkbox
           mt="$1"
+          aria-label={t("manage.encode_admin.select_job", {
+            name: baseName(props.job.source_path),
+          })}
           checked={props.selected}
           onChange={(e: any) =>
             props.onToggleSelected(e.target.checked as boolean)
@@ -537,23 +574,53 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
               when={status() === "encoding" || status() === "uploading"}
               fallback={
                 <>
-                  <Stat label="Antrean" value={queueText()} />
-                  <Stat label="Dibuat" value={createdText()} />
-                  <Stat label="Sumber" value={sourceText()} />
+                  <Stat
+                    label={t("manage.encode_admin.stat_queue")}
+                    value={queueText()}
+                  />
+                  <Stat
+                    label={t("manage.encode_admin.stat_created")}
+                    value={createdText()}
+                  />
+                  <Stat
+                    label={t("manage.encode_admin.source")}
+                    value={sourceText()}
+                  />
                 </>
               }
             >
-              <Stat label="Progres" value={progressText()} />
-              <Stat label="Frame" value={frameText()} />
-              <Stat label="Kecepatan" value={speedText()} />
-              <Stat label="Ukuran" value={sizeText()} />
-              <Stat label="Sisa" value={etaText()} />
+              <Stat
+                label={t("manage.encode_admin.stat_progress")}
+                value={progressText()}
+              />
+              <Stat
+                label={t("manage.encode_admin.stat_frame")}
+                value={frameText()}
+              />
+              <Stat
+                label={t("manage.encode_admin.stat_speed")}
+                value={speedText()}
+              />
+              <Stat
+                label={t("manage.encode_admin.stat_size")}
+                value={sizeText()}
+              />
+              <Stat
+                label={t("manage.encode_admin.stat_eta")}
+                value={etaText()}
+              />
             </Show>
           }
         >
-          <Stat label="Progres" value={progressText()} />
-          <Stat label="Frame" value={frameText()} />
-          <Stat label="Ukuran" value={sizeText()} />
+          <Stat
+            label={t("manage.encode_admin.stat_progress")}
+            value={progressText()}
+          />
+          <Stat
+            label={t("manage.encode_admin.stat_frame")}
+            value={frameText()}
+          />
+          <Stat label={t("manage.encode_admin.stat_size")} value={sizeText()} />
         </Show>
       </Box>
 
@@ -572,8 +639,8 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
           <IconButton
             size="sm"
             colorScheme="warning"
-            aria-label="Jeda job"
-            title="Jeda job"
+            aria-label={t("manage.encode_admin.pause_job")}
+            title={t("manage.encode_admin.pause_job")}
             icon={<BsPauseFill />}
             onClick={props.onPause}
           />
@@ -582,8 +649,8 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
           <IconButton
             size="sm"
             colorScheme="accent"
-            aria-label="Lanjutkan job"
-            title="Lanjutkan job"
+            aria-label={t("manage.encode_admin.resume_job")}
+            title={t("manage.encode_admin.resume_job")}
             icon={<BsPlayFill />}
             onClick={props.onResume}
           />
@@ -593,7 +660,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
           fallback={
             <HStack spacing="$2" alignItems="center">
               <Text fontSize="$xs" color="$neutral11">
-                Yakin?
+                {t("manage.encode_admin.confirm_cancel_job")}
               </Text>
               <Button
                 size="xs"
@@ -603,14 +670,14 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
                   props.onCancel()
                 }}
               >
-                Ya
+                {t("manage.encode_admin.confirm_yes")}
               </Button>
               <Button
                 size="xs"
                 colorScheme="neutral"
                 onClick={() => setConfirmingCancel(false)}
               >
-                Tidak
+                {t("manage.encode_admin.confirm_no")}
               </Button>
             </HStack>
           }
@@ -618,8 +685,8 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
           <IconButton
             size="sm"
             colorScheme="danger"
-            aria-label="Batalkan job"
-            title="Batalkan job"
+            aria-label={t("manage.encode_admin.cancel_job")}
+            title={t("manage.encode_admin.cancel_job")}
             icon={<BsXCircle />}
             onClick={() => setConfirmingCancel(true)}
           />
@@ -629,9 +696,15 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
           size="xs"
           colorScheme="neutral"
           aria-label={
-            props.expanded ? "Sembunyikan detail" : "Tampilkan detail"
+            props.expanded
+              ? t("manage.encode_admin.hide_details")
+              : t("manage.encode_admin.show_details")
           }
-          title={props.expanded ? "Sembunyikan detail" : "Tampilkan detail"}
+          title={
+            props.expanded
+              ? t("manage.encode_admin.hide_details")
+              : t("manage.encode_admin.show_details")
+          }
           onClick={props.onToggleExpanded}
         >
           <HStack spacing="$1" alignItems="center">
@@ -644,7 +717,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
             >
               <BsChevronDown size={14} />
             </span>
-            <Text fontSize="$xs">Details</Text>
+            <Text fontSize="$xs">{t("manage.encode_admin.details")}</Text>
           </HStack>
         </Button>
       </HStack>
@@ -663,34 +736,46 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
             gap: "$3",
           }}
         >
-          <Detail label="ID" value={props.job.id} mono />
-          <Detail label="Owner" value={props.job.owner_id || "—"} mono />
           <Detail
-            label="Dibuat"
+            label={t("manage.encode_admin.detail_id")}
+            value={props.job.id}
+            mono
+          />
+          <Detail
+            label={t("manage.encode_admin.detail_owner")}
+            value={props.job.owner_id || "—"}
+            mono
+          />
+          <Detail
+            label={t("manage.encode_admin.detail_created")}
             value={formatLocal(props.job.created_at) ?? "—"}
           />
           <Detail
-            label="Mulai"
+            label={t("manage.encode_admin.detail_started")}
             value={formatLocal(props.job.started_at) ?? "—"}
           />
           <Detail
-            label="Dijeda"
+            label={t("manage.encode_admin.detail_paused")}
             value={formatLocal(props.job.paused_at) ?? "—"}
           />
           <Detail
-            label="Selesai"
+            label={t("manage.encode_admin.detail_finished")}
             value={formatLocal(props.job.finished_at) ?? "—"}
           />
-          <Detail label="Output" value={outputPath(props.job) || "—"} mono />
           <Detail
-            label="Thread"
+            label={t("manage.encode_admin.detail_output")}
+            value={outputPath(props.job) || "—"}
+            mono
+          />
+          <Detail
+            label={t("manage.encode_admin.detail_thread")}
             value={`${props.job.threads_requested ?? "—"} / ${
               props.job.threads_effective ?? "—"
             }`}
           />
           <Show when={props.job.error_code || props.job.error}>
             <Detail
-              label="Error"
+              label={t("manage.encode_admin.detail_error")}
               value={`${props.job.error_code ?? ""}${
                 props.job.error ? `: ${props.job.error}` : ""
               }`}
