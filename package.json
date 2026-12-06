@@ -33,7 +33,7 @@
     "build": "vite build",
     "build:lite": "cross-env VITE_LITE=true vite build",
     "serve": "vite preview",
-    "test": "node --experimental-strip-types --test src/components/artplayer-proxy-mediabunny/EventTarget.test.js src/components/artplayer-proxy-mediabunny/Prefetcher.test.js src/components/artplayer-proxy-mediabunny/pitchPreservingTimeStretch.test.js src/utils/zip_read.test.js src/utils/epub_annotation.test.js src/utils/annotation_queue.test.js src/utils/drag-selection-state.test.js src/utils/history-snapshot.test.js src/utils/request-sequence.test.js src/utils/key-state.test.js src/utils/single-flight.test.js src/store/key-event.test.js",
+    "test": "node --experimental-strip-types --test src/components/artplayer-proxy-mediabunny/EventTarget.test.js src/components/artplayer-proxy-mediabunny/Prefetcher.test.js src/components/artplayer-proxy-mediabunny/pitchPreservingTimeStretch.test.js src/utils/zip_read.test.js src/utils/epub_annotation.test.js src/utils/annotation_queue.test.js src/utils/drag-selection-state.test.js src/utils/history-snapshot.test.js src/utils/request-sequence.test.js src/utils/key-state.test.js src/utils/single-flight.test.js src/utils/encodeFormat.test.ts src/store/key-event.test.js",
     "prepare": "husky",
     "lint": "tsc -p tsconfig.json --noEmit && eslint . --quiet",
     "lint:eslint": "eslint .",
