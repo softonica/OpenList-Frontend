@@ -200,6 +200,8 @@
     "detail_started": "Started",
     "detail_paused": "Paused",
     "detail_finished": "Finished",
+    "detail_resolution": "Resolution",
+    "detail_duration": "Duration",
     "detail_output": "Output",
     "detail_thread": "Threads",
     "detail_error": "Error"

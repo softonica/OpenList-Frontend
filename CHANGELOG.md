@@ -109,6 +109,16 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Fixed
 
+- **Perbaikan review akhir kartu encode aktif** — subbaris `encoding`/`paused`/`uploading`
+  kini menampilkan resolusi sumber → target dan durasi (fallback ke frasa status
+  bila metadata tidak tersedia), baris resolusi/durasi ditambahkan di Details,
+  kartu `uploading` tidak lagi menampilkan Speed encoder yang basi, strip
+  `paused` tetap menandai segmen aktif tanpa pulse, chip `Encoding` memakai
+  accent sementara `Dijeda` tetap warning, dan ringkasan tidak lagi mengulang
+  pesan kosong yang sama dengan daftar. Implementasi:
+  `src/pages/manage/tasks/EncodeJobCard.tsx`, `src/pages/manage/tasks/Encode.tsx`,
+  `src/lang/en/manage.json`.
+
 - **Encode Batch tidak pernah mulai karena wajib pilih file** — tombol Start
   di `/@manage/tasks/encode-batch` hanya aktif jika ada file yang dicentang,
   sehingga setelah scan batch tidak pernah mengirim `POST /api/fs/encode`.

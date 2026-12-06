@@ -523,9 +523,12 @@ const Encode = () => {
     const paused = counts().paused ?? 0
     const pending = counts().pending ?? 0
     const downloading = counts().downloading ?? 0
+    const uploading = counts().uploading ?? 0
     const waiting = pending + downloading
-    if (encoding + paused + waiting === 0) {
-      return t("manage.encode_admin.active_empty")
+    // The active list renders its own empty state; keep the summary blank so
+    // the same "no active encode jobs" message is not printed twice.
+    if (encoding + paused + waiting + uploading === 0) {
+      return ""
     }
     return t("manage.encode_admin.active_summary", {
       running: encoding,

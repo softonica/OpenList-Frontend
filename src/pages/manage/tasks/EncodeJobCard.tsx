@@ -33,6 +33,7 @@ import { useT } from "~/hooks"
 import type { EncodeJob, EncodeStatus } from "~/types/encode"
 import {
   estimatedFinalBytes,
+  formatClock,
   formatEta,
   totalFrames,
 } from "~/utils/encodeFormat"
@@ -64,11 +65,11 @@ const STATUS_KEY: Record<EncodeStatus, string> = {
 
 const STATUS_COLOR: Record<
   EncodeStatus,
-  "neutral" | "info" | "warning" | "success" | "danger"
+  "neutral" | "info" | "accent" | "warning" | "success" | "danger"
 > = {
   pending: "neutral",
   downloading: "info",
-  encoding: "warning",
+  encoding: "accent",
   paused: "warning",
   uploading: "info",
   done: "success",
@@ -203,7 +204,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
   }
 
   const activeSegment = () =>
-    status() === "encoding" && progress() < 1
+    (status() === "encoding" || status() === "paused") && progress() < 1
       ? Math.min(Math.max(filledCount() - 1, 0), segmentCount() - 1)
       : -1
 
@@ -239,7 +240,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
 
   const segmentClass = (index: number) => {
     const classes: string[] = []
-    if (index === activeSegment()) {
+    if (index === activeSegment() && status() === "encoding") {
       classes.push("encode-strip-pulse")
     }
     if (isShimmer()) {
@@ -267,6 +268,44 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
     return result
   }
 
+  const resolutionText = () => {
+    const sw = props.job.source_width
+    const sh = props.job.source_height
+    const tw = props.job.target_width
+    const th = props.job.target_height
+    if (
+      !isFiniteNumber(sw) ||
+      !isFiniteNumber(sh) ||
+      !isFiniteNumber(tw) ||
+      !isFiniteNumber(th) ||
+      sw <= 0 ||
+      sh <= 0 ||
+      tw <= 0 ||
+      th <= 0
+    ) {
+      return undefined
+    }
+    return `${sw}×${sh} → ${tw}×${th}`
+  }
+
+  const durationText = () => {
+    const duration = props.job.media_duration_sec
+    return isFiniteNumber(duration) && duration > 0
+      ? formatClock(duration)
+      : undefined
+  }
+
+  // Resolution→target plus duration when the job has both; otherwise the
+  // caller's status phrase so a legacy job never renders 0×0 or a fake arrow.
+  const mediaSubline = (fallback: string) => {
+    const resolution = resolutionText()
+    if (!resolution) {
+      return fallback
+    }
+    const duration = durationText()
+    return duration ? `${resolution} · ${duration}` : resolution
+  }
+
   const subline = () => {
     switch (status()) {
       case "pending":
@@ -279,11 +318,11 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
       case "downloading":
         return t("manage.encode_admin.downloading_source")
       case "encoding":
-        return t("manage.encode_admin.encoding_now")
+        return mediaSubline(t("manage.encode_admin.encoding_now"))
       case "paused":
-        return t("manage.encode_admin.status_paused")
+        return mediaSubline(t("manage.encode_admin.status_paused"))
       case "uploading":
-        return t("manage.encode_admin.uploading_output")
+        return mediaSubline(t("manage.encode_admin.uploading_output"))
       case "done":
         return t("manage.encode_admin.status_done")
       case "failed":
@@ -459,6 +498,19 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
         }
       : "repeat(auto-fit, minmax(96px, 1fr))"
 
+  const statsVariant = () => {
+    switch (status()) {
+      case "encoding":
+        return "encoding"
+      case "uploading":
+        return "uploading"
+      case "paused":
+        return "paused"
+      default:
+        return "waiting"
+    }
+  }
+
   return (
     <VStack
       w="$full"
@@ -568,46 +620,48 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
         gap="$3"
       >
         <Show
-          when={status() === "paused"}
+          when={statsVariant() === "paused"}
           fallback={
             <Show
-              when={status() === "encoding" || status() === "uploading"}
+              when={statsVariant() === "waiting"}
               fallback={
                 <>
                   <Stat
-                    label={t("manage.encode_admin.stat_queue")}
-                    value={queueText()}
+                    label={t("manage.encode_admin.stat_progress")}
+                    value={progressText()}
                   />
                   <Stat
-                    label={t("manage.encode_admin.stat_created")}
-                    value={createdText()}
+                    label={t("manage.encode_admin.stat_frame")}
+                    value={frameText()}
+                  />
+                  <Show when={statsVariant() === "encoding"}>
+                    <Stat
+                      label={t("manage.encode_admin.stat_speed")}
+                      value={speedText()}
+                    />
+                  </Show>
+                  <Stat
+                    label={t("manage.encode_admin.stat_size")}
+                    value={sizeText()}
                   />
                   <Stat
-                    label={t("manage.encode_admin.source")}
-                    value={sourceText()}
+                    label={t("manage.encode_admin.stat_eta")}
+                    value={etaText()}
                   />
                 </>
               }
             >
               <Stat
-                label={t("manage.encode_admin.stat_progress")}
-                value={progressText()}
+                label={t("manage.encode_admin.stat_queue")}
+                value={queueText()}
               />
               <Stat
-                label={t("manage.encode_admin.stat_frame")}
-                value={frameText()}
+                label={t("manage.encode_admin.stat_created")}
+                value={createdText()}
               />
               <Stat
-                label={t("manage.encode_admin.stat_speed")}
-                value={speedText()}
-              />
-              <Stat
-                label={t("manage.encode_admin.stat_size")}
-                value={sizeText()}
-              />
-              <Stat
-                label={t("manage.encode_admin.stat_eta")}
-                value={etaText()}
+                label={t("manage.encode_admin.source")}
+                value={sourceText()}
               />
             </Show>
           }
@@ -761,6 +815,14 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
           <Detail
             label={t("manage.encode_admin.detail_finished")}
             value={formatLocal(props.job.finished_at) ?? "—"}
+          />
+          <Detail
+            label={t("manage.encode_admin.detail_resolution")}
+            value={resolutionText() ?? "—"}
+          />
+          <Detail
+            label={t("manage.encode_admin.detail_duration")}
+            value={durationText() ?? "—"}
           />
           <Detail
             label={t("manage.encode_admin.detail_output")}
