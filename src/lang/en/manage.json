@@ -271,7 +271,7 @@
     "watcher_delete": "Delete",
     "watcher_clear_finished": "Clear finished",
     "watcher_clear_confirm": "Delete all finished (done/rejected) watcher items?",
-    "watcher_clear_done": "Cleared {count} finished watcher items",
+    "watcher_clear_done": "Cleared {{count}} finished watcher items",
     "watcher_save": "Save watcher settings",
     "watcher_unreliable_metadata": "Watcher paused: file metadata cannot be trusted yet.",
     "view_jobs_on_encode_page": "View jobs on Encode page"
