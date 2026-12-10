@@ -21,6 +21,8 @@ import type {
   EncodeWatcherUpsert,
 } from "~/types/encodeWatcher"
 import {
+  clearEncodeWatcherItems,
+  deleteEncodeWatcherItem,
   getEncodeWatcher,
   listEncodeWatcherItems,
   putEncodeWatcher,
@@ -127,6 +129,8 @@ const EncodeBatch = () => {
   const [watcherSaving, setWatcherSaving] = createSignal(false)
   const [watcherScanning, setWatcherScanning] = createSignal(false)
   const [retryingItemId, setRetryingItemId] = createSignal(0)
+  const [deletingItemId, setDeletingItemId] = createSignal(0)
+  const [clearingItems, setClearingItems] = createSignal(false)
   // After the server reports its per-user job quota (HTTP 429), wait before
   // retrying so a large batch drains automatically instead of flooding it.
   let retryAt = 0
@@ -370,6 +374,37 @@ const EncodeBatch = () => {
     const resp = await retryEncodeWatcherItem(id)
     setRetryingItemId(0)
     if (resp.code === 200) {
+      await loadWatcherItems()
+      await loadWatcher()
+    } else {
+      notify.error(resp.message)
+    }
+  }
+
+  const deleteWatcherItem = async (id: number) => {
+    setDeletingItemId(id)
+    const resp = await deleteEncodeWatcherItem(id)
+    setDeletingItemId(0)
+    if (resp.code === 200) {
+      await loadWatcherItems()
+      await loadWatcher()
+    } else {
+      notify.error(resp.message)
+    }
+  }
+
+  const clearFinishedWatcherItems = async () => {
+    if (!window.confirm(t("manage.encode_batch.watcher_clear_confirm"))) {
+      return
+    }
+    setClearingItems(true)
+    const resp = await clearEncodeWatcherItems()
+    setClearingItems(false)
+    if (resp.code === 200) {
+      const deleted = resp.data?.deleted ?? 0
+      notify.success(
+        t("manage.encode_batch.watcher_clear_done", { count: deleted }),
+      )
       await loadWatcherItems()
       await loadWatcher()
     } else {
@@ -691,6 +726,26 @@ const EncodeBatch = () => {
             >
               {t("manage.encode_batch.view_jobs_on_encode_page")}
             </Button>
+            <Button
+              size="sm"
+              colorScheme="danger"
+              variant="outline"
+              loading={clearingItems()}
+              disabled={
+                clearingItems() ||
+                !(
+                  (watcherStatus()?.counts?.done ?? 0) +
+                    (watcherStatus()?.counts?.rejected ?? 0) >
+                    0 ||
+                  watcherItems().some(
+                    (i) => i.status === "done" || i.status === "rejected",
+                  )
+                )
+              }
+              onClick={() => void clearFinishedWatcherItems()}
+            >
+              {t("manage.encode_batch.watcher_clear_finished")}
+            </Button>
           </HStack>
           <Show when={watcherItems().length > 0}>
             <VStack w="$full" spacing="$1">
@@ -726,6 +781,20 @@ const EncodeBatch = () => {
                         onClick={() => void retryWatcherItem(item.id)}
                       >
                         {t("manage.encode_batch.watcher_retry")}
+                      </Button>
+                    </Show>
+                    <Show
+                      when={
+                        item.status === "done" || item.status === "rejected"
+                      }
+                    >
+                      <Button
+                        size="xs"
+                        colorScheme="danger"
+                        loading={deletingItemId() === item.id}
+                        onClick={() => void deleteWatcherItem(item.id)}
+                      >
+                        {t("manage.encode_batch.watcher_delete")}
                       </Button>
                     </Show>
                     <Show when={item.last_error}>

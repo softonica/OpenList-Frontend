@@ -46,3 +46,20 @@ export const retryEncodeWatcherItem = async (
     {},
   )) as Resp<unknown>
 }
+
+export const deleteEncodeWatcherItem = async (
+  id: number,
+): Promise<Resp<unknown>> => {
+  return (await r.post(
+    `/fs/encode/watcher/items/${id}/delete`,
+    {},
+  )) as Resp<unknown>
+}
+
+export const clearEncodeWatcherItems = async (): Promise<
+  Resp<{ deleted: number }>
+> => {
+  return (await r.post("/fs/encode/watcher/clear-items", {})) as Resp<{
+    deleted: number
+  }>
+}
