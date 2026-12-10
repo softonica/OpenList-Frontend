@@ -154,7 +154,7 @@ export const ObjStore = {
   setState: (state: State) => setObjStore("state", state),
   setDirectUploadTools: (tools?: string[]) =>
     setObjStore("direct_upload_tools", tools),
-  setErr: (err: string) => setObjStore("err", err),
+  setErr: (err?: string) => setObjStore("err", err ?? ""),
 }
 
 export const sortObjs = (orderBy: OrderBy, reverse?: boolean) => {
