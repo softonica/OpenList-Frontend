@@ -111,7 +111,7 @@
   },
   "encode_admin": {
     "title": "Encode Jobs",
-    "desc": "Monitor, cancel and clear encode jobs on this server.",
+    "desc": "Monitor and manage encode jobs on this server.",
     "refresh": "Refresh",
     "empty": "No encode jobs yet",
     "cancel": "Cancel",

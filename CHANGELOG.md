@@ -219,20 +219,23 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 - **Polling daftar job encode kini berhenti saat tidak ada job aktif dan pause
   saat tab tersembunyi** — halaman Encode (`src/pages/manage/tasks/Encode.tsx`)
-  tidak lagi mem-poll `/api/fs/encode` setiap 3 detik tanpa syarat; polling
-  hanya berjalan bila ada job aktif dan dijeda otomatis saat tab hidden via
-  `document.visibilityState`, sehingga beban server berkurang. Implementasi:
+  tidak lagi mem-poll setiap 3 detik tanpa syarat; polling memakai endpoint
+  `/api/admin/encode/jobs` untuk admin dan `/api/fs/encode/jobs` untuk pengguna
+  umum, hanya berjalan bila ada job aktif dan dijeda otomatis saat tab hidden
+  via `document.visibilityState`, sehingga beban server berkurang. Implementasi:
   `src/pages/manage/tasks/Encode.tsx`.
 
 - **Item watcher Encode Batch kini refresh otomatis pada tick polling** —
   `src/pages/manage/tasks/EncodeBatch.tsx` mem-poll status item watcher
   (`GET /api/fs/encode/watcher/items`) setiap tick agar status item terbaru
-  (queued/processing/done/failed) ikut terbarui, bukan hanya daftar job.
+  (`waiting`, `validating`, `ready`, `queued`, `done`, `rejected`) ikut
+  terbarui, bukan hanya daftar job.
 
 - **Semua daftar job encode dikonsolidasikan ke halaman Encode** — daftar
   job encode yang sebelumnya tersebar di dua halaman kini tersedia di halaman
-  Encode; pengguna umum dapat melihat job miliknya sendiri, sedangkan kontrol
-  admin (batal, dsb.) tetap admin-only. Implementasi:
+  Encode; pengguna umum dapat melihat job miliknya sendiri dan membatalkan
+  job miliknya, sedangkan kontrol admin (pause/resume, delete, clear,
+  overview) tetap admin-only. Implementasi:
   `src/pages/manage/tasks/Encode.tsx`.
 
 ### Added

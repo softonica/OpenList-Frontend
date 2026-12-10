@@ -228,16 +228,16 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
         p="$1"
       >
         <HStack class="title" w="$full" minW="1280px" spacing="$2" p="$2">
-          <HStack w="2rem">
-            <Show when={props.adminControls !== false}>
+          <Show when={props.adminControls !== false}>
+            <HStack w="2rem">
               <Checkbox
                 disabled={filtered().length === 0}
                 checked={allSelected()}
                 indeterminate={isIndeterminate()}
                 onChange={(e: any) => selectAll(e.target.checked as boolean)}
               />
-            </Show>
-          </HStack>
+            </HStack>
+          </Show>
           <Text w="7rem" {...headerProps} {...sortHeaderProps("status")}>
             {t("manage.encode_admin.status")}
           </Text>
@@ -287,8 +287,8 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
                 borderColor="$neutral4"
                 p="$2"
               >
-                <HStack w="2rem">
-                  <Show when={props.adminControls !== false}>
+                <Show when={props.adminControls !== false}>
+                  <HStack w="2rem">
                     <Checkbox
                       checked={props.selected().has(job.id)}
                       onChange={(e: any) =>
@@ -298,8 +298,8 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
                         )
                       }
                     />
-                  </Show>
-                </HStack>
+                  </HStack>
+                </Show>
                 <HStack w="7rem">
                   <Badge colorScheme={statusColor(job.status)}>
                     {job.status}
@@ -427,8 +427,6 @@ const Encode = () => {
   const [sortReverse, setSortReverse] = createSignal(false)
   const [activePage, setActivePage] = createSignal(1)
   const [bulkLoading, setBulkLoading] = createSignal(false)
-  const [lastRefreshOk, setLastRefreshOk] = createSignal(false)
-  const [lastActiveCount, setLastActiveCount] = createSignal(0)
 
   let resetActivePaginator: (() => void) | undefined
   const resetActivePage = () => {
@@ -456,6 +454,7 @@ const Encode = () => {
           )
         })
       : Promise.resolve()
+    void overviewTask.catch(() => setOverview(null))
     let ok = false
     let activeCount = 0
     try {
@@ -472,22 +471,16 @@ const Encode = () => {
         setOrder((prev) => orderJobIds(prev, active, activeSort()))
         setSelected((prev) => new Set([...prev].filter((id) => ids.has(id))))
         setExpanded((prev) => new Set([...prev].filter((id) => ids.has(id))))
-        setLastActiveCount(active.length)
         activeCount = active.length
       })
       ok = jobsResp.code === 200
-      if (!ok) {
-        activeCount = 0
-      }
     } catch (_) {
       ok = false
       activeCount = 0
     }
-    setLastRefreshOk(ok)
     if (!isAdmin()) {
       setOverview(null)
     }
-    await overviewTask
     return { ok, activeCount }
   }
 
@@ -1096,6 +1089,13 @@ const Encode = () => {
             onClick={toggleExpandAll}
           >
             {allActiveExpanded() ? t("tasks.fold_all") : t("tasks.expand_all")}
+          </Button>
+          <Button
+            colorScheme="accent"
+            loading={!!loading()}
+            onClick={() => void runRefresh()}
+          >
+            {t("global.refresh")}
           </Button>
           <Input
             width="auto"
