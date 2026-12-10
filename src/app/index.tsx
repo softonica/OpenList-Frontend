@@ -4,6 +4,14 @@ import { Error, FullScreenLoading } from "~/components"
 import App from "./App"
 import { globalStyles, theme } from "./theme"
 
+// One-time migration: reset color mode so new dark default takes effect
+const COLOR_VERSION_KEY = "color-version"
+const CURRENT_COLOR_VERSION = "2"
+if (localStorage.getItem(COLOR_VERSION_KEY) !== CURRENT_COLOR_VERSION) {
+  localStorage.removeItem("hope-ui-color-mode")
+  localStorage.setItem(COLOR_VERSION_KEY, CURRENT_COLOR_VERSION)
+}
+
 const Index = () => {
   globalStyles()
   return (

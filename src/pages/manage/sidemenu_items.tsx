@@ -5,6 +5,7 @@ import {
   BsCameraFill,
   BsWindow,
   BsPersonCircle,
+  BsPersonBadgeFill,
   BsJoystick,
   BsMedium,
   BsFingerprint,
@@ -14,6 +15,7 @@ import {
   BsBucket,
   BsHddNetwork,
   BsArrowLeftRight,
+  BsGraphUp,
   BsHddStack,
 } from "solid-icons/bs"
 import { FiLogIn } from "solid-icons/fi"
@@ -156,7 +158,7 @@ export const side_menu_items: SideMenuItem[] = [
         title: "manage.sidemenu.encode_jobs",
         icon: BsHddStack,
         to: "/@manage/tasks/encode",
-        role: UserRole.ADMIN,
+        role: UserRole.GENERAL,
         component: lazy(() => import("./tasks/Encode")),
       },
       // {
@@ -208,6 +210,12 @@ export const side_menu_items: SideMenuItem[] = [
     component: lazy(() => import("./users/Users")),
   },
   {
+    title: "manage.sidemenu.roles",
+    icon: BsPersonBadgeFill,
+    to: "/@manage/roles",
+    component: lazy(() => import("./roles/Roles")),
+  },
+  {
     title: "manage.sidemenu.storages",
     icon: CgDatabase,
     to: "/@manage/storages",
@@ -219,6 +227,19 @@ export const side_menu_items: SideMenuItem[] = [
     to: "/@manage/plugins",
     backend: ["ts-worker"],
     component: lazy(() => import("./plugins")),
+  },
+  {
+    title: "manage.sidemenu.stats",
+    icon: BsGraphUp,
+    to: "/@manage/stats",
+    component: lazy(() => import("./stats/Stats")),
+  },
+  {
+    title: "manage.sidemenu.statistic",
+    icon: BsHddStack,
+    to: "/@manage/statistic",
+    role: UserRole.GENERAL,
+    component: lazy(() => import("./statistic/Statistic")),
   },
   {
     title: "manage.sidemenu.shares",
@@ -326,7 +347,7 @@ export const side_menu_items: SideMenuItem[] = [
   {
     title: "manage.sidemenu.docs",
     icon: FaSolidBook,
-    to: "https://doc.oplist.org",
+    to: "https://www.gofile.my.id/",
     role: UserRole.GUEST,
     external: true,
   },

@@ -12,6 +12,7 @@ import {
 } from "@hope-ui/solid"
 import { useCopyLink, useLink, useT } from "~/hooks"
 import { objStore } from "~/store"
+import { openDownload } from "~/utils/download"
 import { FileInfo } from "./info"
 import { OpenWith } from "../file/open-with"
 import { createSignal, Show } from "solid-js"
@@ -60,7 +61,9 @@ export const Download = (props: { openWith?: boolean }) => {
             </PopoverContent>
           </Popover>
         </ButtonGroup>
-        <Button as="a" href={objStore.raw_url} target="_blank">
+        <Button
+          onClick={() => openDownload(objStore.raw_url, objStore.obj.name)}
+        >
           {t("home.preview.download")}
         </Button>
       </HStack>

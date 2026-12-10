@@ -11,6 +11,8 @@ import {
   Heading,
   HStack,
   Input,
+  Progress,
+  ProgressIndicator,
   SimpleGrid,
   VStack,
   Text,
@@ -123,6 +125,27 @@ const Profile = () => {
   ) {
     initauthnEdit()
   }
+  const [storage, setStorage] = createSignal<{
+    used_bytes: number
+    quota_bytes: number
+  }>({ used_bytes: 0, quota_bytes: 0 })
+  const [, loadStorage] = useFetch(
+    (): PResp<{ used_bytes: number; quota_bytes: number }> =>
+      r.get("/me/storage"),
+  )
+  const formatBytes = (bytes: number) => {
+    if (bytes <= 0) return "0 B"
+    const units = ["B", "KB", "MB", "GB", "TB", "PB"]
+    const k = 1024
+    const i = Math.min(
+      units.length - 1,
+      Math.floor(Math.log(bytes) / Math.log(k)),
+    )
+    return `${(bytes / Math.pow(k, i)).toFixed(2)} ${units[i]}`
+  }
+  if (!UserMethods.is_guest(me())) {
+    ;(async () => handleRespWithoutNotify(await loadStorage(), setStorage))()
+  }
   return (
     <VStack w="$full" spacing="$4" alignItems="start">
       <Show
@@ -156,6 +179,42 @@ const Profile = () => {
         }
       >
         <Heading>{t("users.update_profile")}</Heading>
+        <Show when={storage().used_bytes > 0 || storage().quota_bytes > 0}>
+          <VStack w="$full" spacing="$2" alignItems="start">
+            <Heading size="sm">{t("users.storage_usage")}</Heading>
+            <Show
+              when={storage().quota_bytes > 0}
+              fallback={
+                <Text fontSize="$sm" color="$neutral11">
+                  {t("users.storage_unlimited")} (
+                  {formatBytes(storage().used_bytes)})
+                </Text>
+              }
+            >
+              <Progress
+                w="$full"
+                size="sm"
+                value={Math.min(
+                  100,
+                  (storage().used_bytes / storage().quota_bytes) * 100,
+                )}
+              >
+                <ProgressIndicator />
+              </Progress>
+              <Text
+                fontSize="$sm"
+                color={
+                  storage().used_bytes >= storage().quota_bytes
+                    ? "$danger9"
+                    : "$neutral11"
+                }
+              >
+                {formatBytes(storage().used_bytes)} /{" "}
+                {formatBytes(storage().quota_bytes)}
+              </Text>
+            </Show>
+          </VStack>
+        </Show>
         <SimpleGrid gap="$2" columns={{ "@initial": 1, "@md": 2 }}>
           <FormControl>
             <FormLabel for="username">{t("users.change_username")}</FormLabel>

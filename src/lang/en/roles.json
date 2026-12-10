@@ -1,0 +1,11 @@
+﻿{
+  "tips": "Permissions set here are granted to every user holding the role, in addition to their own per-user permissions (union). The admin role keeps its own permissions.",
+  "role": "Role",
+  "permission-tips": "Checked permissions are granted globally to all users with this role, on top of their individual permissions.",
+  "storage_quota": "Storage quota (bytes)",
+  "storage_quota-tips": "Default storage quota for users with this role when their per-user quota is -1 (use role default). 0 = unlimited.",
+  "bandwidth_daily": "Daily share download bandwidth (bytes)",
+  "bandwidth_daily-tips": "Per-day share download bandwidth cap for this role. 0 = unlimited.",
+  "base_dir": "Base folder",
+  "base_dir-tips": "Root folder for this role. New self-registered users automatically get a personal folder named <username>-<userID> created inside it, which becomes their base path. Leave empty to skip."
+}

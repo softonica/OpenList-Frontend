@@ -21,6 +21,13 @@ export interface CommonSettingsProps {
   /** 根据其它设置项的当前值决定某一项是否只读 */
   readOnlyKey?: (key: string, all: SettingItem[]) => boolean
 }
+
+// Per-role quota settings are managed in the Role Manager (/@manage/roles);
+// hide the raw global keys from the generic settings pages.
+const roleSettingKeyPrefixes = ["bandwidth_daily_", "storage_quota_"]
+const isRoleSettingKey = (key: string) =>
+  roleSettingKeyPrefixes.some((p) => key.startsWith(p))
+
 const CommonSettings = (props: CommonSettingsProps) => {
   const t = useT()
   const { pathname } = useRouter()
@@ -42,7 +49,8 @@ const CommonSettings = (props: CommonSettingsProps) => {
   )
   const [loading, setLoading] = createSignal(false)
   const visible = createMemo(() => {
-    if (!props.keys?.length) return settings
+    if (!props.keys?.length)
+      return settings.filter((s) => !isRoleSettingKey(s.key))
     // 按调用方给定的顺序输出，保证设置项可以自由排序
     const map = new Map(settings.map((item) => [item.key, item]))
     return props.keys

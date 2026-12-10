@@ -4,7 +4,6 @@ import {
   getExpireDate,
   handleResp,
   makeTemplateData,
-  matchTemplate,
   r,
   randomPwd,
 } from "~/utils"
@@ -21,7 +20,6 @@ import {
   ModalFooter,
   ModalHeader,
   ModalOverlay,
-  Select,
   Text,
   Textarea,
   VStack,
@@ -35,9 +33,8 @@ import {
   ShareInfo,
 } from "~/types"
 import { createStore } from "solid-js/store"
-import { getSetting, me, selectedObjs } from "~/store"
+import { me, selectedObjs } from "~/store"
 import { TbRefresh } from "solid-icons/tb"
-import { SelectOptions, MultiPathInput } from "~/components"
 
 export const Share = () => {
   const t = useT()
@@ -59,8 +56,8 @@ export const Share = () => {
           expires: null,
           pwd: "",
           max_accessed: 0,
-          order_by: OrderBy.None,
-          order_direction: OrderDirection.None,
+          order_by: OrderBy.Modified,
+          order_direction: OrderDirection.Desc,
           extract_folder: ExtractFolder.None,
           remark: "",
           readme: "",
@@ -123,85 +120,6 @@ export const Share = () => {
           <Match when={link() === ""}>
             <ModalBody>
               <VStack spacing="$1" alignItems="flex-start">
-                <Text size="sm">{t("shares.id")}</Text>
-                <Input
-                  size="sm"
-                  value={share.id ?? ""}
-                  maxLength={64}
-                  placeholder={t("shares.id_placeholder")}
-                  onInput={(e) => {
-                    setShare("id", e.currentTarget.value)
-                  }}
-                />
-                <Text size="sm">{t("shares.remark")}</Text>
-                <Textarea
-                  size="sm"
-                  value={share.remark}
-                  onInput={(e) => {
-                    setShare("remark", e.currentTarget.value)
-                  }}
-                />
-                <Text size="sm">{t("shares.extract_folder")}</Text>
-                <Select
-                  size="sm"
-                  value={share.extract_folder}
-                  onChange={(e) => {
-                    setShare("extract_folder", e)
-                  }}
-                >
-                  <SelectOptions
-                    options={[
-                      {
-                        key: ExtractFolder.Front,
-                        label: t("shares.extract_folders.front"),
-                      },
-                      {
-                        key: ExtractFolder.Back,
-                        label: t("shares.extract_folders.back"),
-                      },
-                    ]}
-                  />
-                </Select>
-                <Text size="sm">{t("shares.order_by")}</Text>
-                <Select
-                  size="sm"
-                  value={share.order_by}
-                  onChange={(e) => {
-                    setShare("order_by", e)
-                  }}
-                >
-                  <SelectOptions
-                    options={[
-                      { key: OrderBy.Name, label: t("shares.order_bys.name") },
-                      { key: OrderBy.Size, label: t("shares.order_bys.size") },
-                      {
-                        key: OrderBy.Modified,
-                        label: t("shares.order_bys.modified"),
-                      },
-                    ]}
-                  />
-                </Select>
-                <Text size="sm">{t("shares.order_direction")}</Text>
-                <Select
-                  size="sm"
-                  value={share.order_direction}
-                  onChange={(e) => {
-                    setShare("order_direction", e)
-                  }}
-                >
-                  <SelectOptions
-                    options={[
-                      {
-                        key: OrderDirection.Asc,
-                        label: t("shares.order_directions.asc"),
-                      },
-                      {
-                        key: OrderDirection.Desc,
-                        label: t("shares.order_directions.desc"),
-                      },
-                    ]}
-                  />
-                </Select>
                 <Text size="sm">{t("shares.pwd")}</Text>
                 <HStack spacing="$1" w="$full">
                   <Input
@@ -252,22 +170,6 @@ export const Share = () => {
                     }
                   }}
                 />
-                <Text size="sm">{t("shares.readme")}</Text>
-                <Textarea
-                  size="sm"
-                  value={share.readme}
-                  onInput={(e) => {
-                    setShare("readme", e.currentTarget.value)
-                  }}
-                />
-                <Text size="sm">{t("shares.header")}</Text>
-                <Textarea
-                  size="sm"
-                  value={share.header}
-                  onInput={(e) => {
-                    setShare("header", e.currentTarget.value)
-                  }}
-                />
               </VStack>
             </ModalBody>
             <ModalFooter display="flex" gap="$2">
@@ -281,14 +183,7 @@ export const Share = () => {
                 onClick={async () => {
                   const resp = await ok()
                   handleResp(resp, (data) => {
-                    const templateData = makeTemplateData(data, {
-                      site_title: getSetting("site_title"),
-                    })
-                    const msg = matchTemplate(
-                      getSetting("share_summary_content"),
-                      templateData,
-                    )
-                    setLink(msg)
+                    setLink(`${makeTemplateData(data).base_url}/@s/${data.id}`)
                   })
                 }}
               >

@@ -198,10 +198,12 @@ export function SelectWrapper<T extends string | number>(props: {
   alwaysShowBorder?: boolean
   size?: "xs" | "sm" | "md" | "lg"
   w?: ComponentProps<typeof SelectTrigger>["w"]
+  ariaLabel?: string
 }) {
   return (
     <Select size={props.size} value={props.value} onChange={props.onChange}>
       <SelectTrigger
+        aria-label={props.ariaLabel}
         borderColor={props.alwaysShowBorder ? "$info5" : undefined}
         w={props.w}
       >

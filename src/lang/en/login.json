@@ -8,6 +8,12 @@
   "forget_url": "https://doc.oplist.org/faq/howto#how-to-get-password-if-i-forget-it",
   "clear": "Clear",
   "login": "Login",
+  "register": "Register",
+  "no_account_register": "No account yet? Register",
+  "back_to_login": "← Back to login",
+  "confirm_password": "Confirm password",
+  "password_min": "Password must be at least 6 characters",
+  "register_success": "Registration successful, welcome!",
   "use_guest": "Browse as a guest",
   "success": "Login successfully"
 }

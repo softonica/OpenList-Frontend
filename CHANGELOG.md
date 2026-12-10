@@ -12,6 +12,16 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 - **Auto-encode (watcher) di halaman Encode Batch** - folder input/output, ekstensi, recursive, dan profil kini dimuat dari dan disimpan ke server (bukan hanya state browser) lewat toggle **Auto-encode** atau tombol simpan; panel status watcher menampilkan keadaan aktif/pause beserta alasannya, waktu scan terakhir/berikutnya, jumlah file per status (waiting/ready/queued/done/rejected), dan pesan error terakhir; ada tombol pindai watcher sekarang serta daftar item watcher terbaru dengan status job terkait dan tombol coba lagi untuk file yang ditolak. Alur manual Scan/Start tidak berubah, dan proses otomatis berjalan di server walau halaman ditutup. Implementasi: `src/types/encodeWatcher.ts`, `src/utils/request_encode_watcher.ts`, `src/pages/manage/tasks/EncodeBatch.tsx`, `src/lang/en/manage.json` (lokasi lain digenerate via Crowdin).
 
+- **Kartu film-strip job encode aktif + pause/resume** — halaman Tasks → Encode
+  kini menampilkan job aktif sebagai kartu film-strip independen dengan varian
+  `encoding`/`waiting`/`paused`/`uploading`, ringkasan slot `x/y slot`, banner
+  paused (“… tugas dijeda menahan slot …”), metrik media (progres, frame,
+  fps/ETA, ukuran, hemat ruang), status paused “Menahan slot”, serta aksi
+  pause/resume satuan maupun bulk. Kartu memakai ID stabil (tanpa remount atau
+  reordering), dilengkapi filter/sort/paginasi, dan key i18n `encode_admin`
+  EN/ID. Implementasi: `src/pages/manage/tasks/Encode.tsx`, tipe/request/store
+  encode, `src/lang/{en,id}/manage.json`.
+
 - **UI Encode Batch (user)** — halaman Tasks → Encode Batch
   (`/@manage/tasks/encode-batch`, role General) untuk memindai file video
   dalam folder (rekursif maks. kedalaman 3, maks. 500 file), memilih file, dan
@@ -63,6 +73,11 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Changed
 
+- **Rekonsiliasi store dan guard bulk pause job encode** — daftar job encode
+  direkonsiliasi per `id` (mempertahankan urutan dan state kartu), paginasi
+  dipertahankan saat refresh, dan bulk pause hanya mengirim job yang benar-benar
+  berstatus `encoding`; pause/resume memperbarui kartu di tempat tanpa reorder.
+
 - **Suite test `pnpm test` diperluas untuk logika UI file manager** —
   menambahkan 6 file test baru (`drag-selection-state.test.js`,
   `history-snapshot.test.js`, `request-sequence.test.js`,
@@ -98,6 +113,30 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Fixed
 
+- **Perbaikan review akhir kartu encode aktif** — subbaris `encoding`/`paused`/`uploading`
+  kini menampilkan resolusi sumber → target dan durasi (fallback ke frasa status
+  bila metadata tidak tersedia), baris resolusi/durasi ditambahkan di Details,
+  kartu `uploading` tidak lagi menampilkan Speed encoder yang basi, strip
+  `paused` tetap menandai segmen aktif tanpa pulse, chip `Encoding` memakai
+  accent sementara `Dijeda` tetap warning, dan ringkasan tidak lagi mengulang
+  pesan kosong yang sama dengan daftar. Implementasi:
+  `src/pages/manage/tasks/EncodeJobCard.tsx`, `src/pages/manage/tasks/Encode.tsx`,
+  `src/lang/en/manage.json`.
+
+- **Encode Batch tidak pernah mulai karena wajib pilih file** — tombol Start
+  di `/@manage/tasks/encode-batch` hanya aktif jika ada file yang dicentang,
+  sehingga setelah scan batch tidak pernah mengirim `POST /api/fs/encode`.
+  Mode batch kini mengirim semua file hasil scan tanpa seleksi manual, dengan
+  indikator "Menunggu slot" dan percobaan ulang otomatis (15 detik) saat server
+  membalas HTTP 429 karena batas job aktif per pengguna; badge hasil per file
+  juga menampilkan pesan error server. Implementasi:
+  `src/pages/manage/tasks/EncodeBatch.tsx`, `src/lang/{en,id}/manage.json`.
+- **Scan Encode Batch ikut mengambil file dari subfolder** — opsi rekursif
+  sebelumnya aktif secara default, sehingga semua video di subfolder ikut masuk
+  daftar encode. Scan sekarang hanya mengambil file langsung di folder input;
+  subfolder hanya dipindai jika pengguna mencentang "Sertakan subfolder".
+  Implementasi: `src/pages/manage/tasks/EncodeBatch.tsx`,
+  `src/lang/{en,id}/manage.json`.
 - **Stabilitas seleksi drag, klik item, dan pelepasan drag di luar viewport** —
   `drag-selection-state.ts` mengelola state drag dengan TTL 300ms dan
   listener reset otomatis pada `mouseup`, `pointercancel`, `touchend`,
@@ -181,6 +220,27 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
   - `src/pages/manage/storages/AddOrEdit.tsx` — spread `{...item}` di-cast
     `as any`; `ItemProps` adalah discriminated union per `Type` literal yang
     tak bisa dipenuhi spread `DriverItem` generik.
+
+- **Polling daftar job encode kini berhenti saat tidak ada job aktif dan pause
+  saat tab tersembunyi** — halaman Encode (`src/pages/manage/tasks/Encode.tsx`)
+  tidak lagi mem-poll setiap 3 detik tanpa syarat; polling memakai endpoint
+  `/api/admin/encode/jobs` untuk admin dan `/api/fs/encode/jobs` untuk pengguna
+  umum, hanya berjalan bila ada job aktif dan dijeda otomatis saat tab hidden
+  via `document.visibilityState`, sehingga beban server berkurang. Implementasi:
+  `src/pages/manage/tasks/Encode.tsx`.
+
+- **Item watcher Encode Batch kini refresh otomatis pada tick polling** —
+  `src/pages/manage/tasks/EncodeBatch.tsx` mem-poll status item watcher
+  (`GET /api/fs/encode/watcher/items`) setiap tick agar status item terbaru
+  (`waiting`, `validating`, `ready`, `queued`, `done`, `rejected`) ikut
+  terbarui, bukan hanya daftar job.
+
+- **Semua daftar job encode dikonsolidasikan ke halaman Encode** — daftar
+  job encode yang sebelumnya tersebar di dua halaman kini tersedia di halaman
+  Encode; pengguna umum dapat melihat job miliknya sendiri dan membatalkan
+  job miliknya, sedangkan kontrol admin (pause/resume, delete, clear,
+  overview) tetap admin-only. Implementasi:
+  `src/pages/manage/tasks/Encode.tsx`.
 
 ### Added
 

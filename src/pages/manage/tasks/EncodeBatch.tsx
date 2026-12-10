@@ -8,16 +8,13 @@ import {
   Heading,
   HStack,
   Input,
-  Progress,
-  ProgressIndicator,
-  Spinner,
   Text,
   VStack,
 } from "@hope-ui/solid"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import { FolderPicker, SelectWrapper } from "~/components"
-import { useManageTitle, useT } from "~/hooks"
-import { Resp, formatDuration } from "~/types"
+import { useManageTitle, useRouter, useT } from "~/hooks"
+import { Resp } from "~/types"
 import type {
   EncodeWatcherItem,
   EncodeWatcherStatus,
@@ -34,7 +31,6 @@ import {
   ext,
   fsList,
   getFileSize,
-  handleResp,
   notify,
   pathJoin,
   r,
@@ -53,29 +49,23 @@ interface FileResult {
   message: string
 }
 
-interface EncodeJob {
-  id: string
-  owner_id?: string
-  status: string
-  source_path: string
-  dst_dir?: string
-  dst_name?: string
-  output_path?: string
-  profile: unknown
-  threads_requested?: number
-  threads_effective?: number
-  progress: number
-  speed?: string
-  eta: number
-  error_code?: string
-  error?: string
-  source_outcome?: string
-  created_at: string
-  started_at?: string
-  finished_at?: string
+interface EncodeProfile {
+  video_codec: string
+  crf: number
+  preset: string
+  audio_mode: string
+  subtitle_mode: string
+  hdr_policy: string
+  delete_source: boolean
+  overwrite: boolean
 }
 
-const activeStatuses = ["pending", "downloading", "encoding", "uploading"]
+interface PendingFile {
+  path: string
+  dstDir: string
+  profile: EncodeProfile
+}
+
 const DEFAULT_EXTENSIONS = "mkv,mp4,avi,webm"
 const MAX_SCAN_DEPTH = 3
 const MAX_SCAN_FILES = 500
@@ -110,16 +100,17 @@ const statusColor = (
 const EncodeBatch = () => {
   const t = useT()
   useManageTitle("manage.sidemenu.encode_batch")
+  const { to } = useRouter()
 
   const [inputDir, setInputDir] = createSignal("/")
   const [outputDir, setOutputDir] = createSignal("/")
-  const [recursive, setRecursive] = createSignal(true)
+  const [recursive, setRecursive] = createSignal(false)
   const [extensions, setExtensions] = createSignal(DEFAULT_EXTENSIONS)
   const [files, setFiles] = createSignal<ScannedFile[]>([])
   const [scanned, setScanned] = createSignal(false)
   const [scanning, setScanning] = createSignal(false)
   const [starting, setStarting] = createSignal(false)
-  const [pendingPaths, setPendingPaths] = createSignal<string[]>([])
+  const [pending, setPending] = createSignal<PendingFile[]>([])
   const [results, setResults] = createSignal<Record<string, FileResult>>({})
 
   const [codec, setCodec] = createSignal("hevc")
@@ -129,7 +120,6 @@ const EncodeBatch = () => {
   const [subtitleMode, setSubtitleMode] = createSignal("hard")
   const [deleteSource, setDeleteSource] = createSignal(true)
 
-  const [jobs, setJobs] = createSignal<EncodeJob[]>([])
   const [watcherStatus, setWatcherStatus] =
     createSignal<EncodeWatcherStatus | null>(null)
   const [watcherItems, setWatcherItems] = createSignal<EncodeWatcherItem[]>([])
@@ -137,8 +127,6 @@ const EncodeBatch = () => {
   const [watcherSaving, setWatcherSaving] = createSignal(false)
   const [watcherScanning, setWatcherScanning] = createSignal(false)
   const [retryingItemId, setRetryingItemId] = createSignal(0)
-  const [jobsLoading, setJobsLoading] = createSignal(false)
-  const [cancelLoading, setCancelLoading] = createSignal("")
   // After the server reports its per-user job quota (HTTP 429), wait before
   // retrying so a large batch drains automatically instead of flooding it.
   let retryAt = 0
@@ -201,7 +189,7 @@ const EncodeBatch = () => {
     setScanning(true)
     setScanned(false)
     setFiles([])
-    setPendingPaths([])
+    setPending([])
     setResults({})
     try {
       await walk(root, 0)
@@ -222,7 +210,7 @@ const EncodeBatch = () => {
     }
   }
 
-  const buildProfile = () => ({
+  const buildProfile = (): EncodeProfile => ({
     video_codec: codec(),
     crf: crf(),
     preset: preset(),
@@ -235,40 +223,43 @@ const EncodeBatch = () => {
 
   // flushPending submits every queued file. When the server rejects a file
   // because the per-user active-job quota is full (HTTP 429) it stops and
-  // keeps the remaining paths queued; the job poller retries later.
+  // keeps the remaining files queued; the job poller retries later.
   const flushPending = async (notifyResult = true) => {
-    const queue = pendingPaths()
+    const queue = pending()
     if (starting() || queue.length === 0 || Date.now() < retryAt) return
 
     setStarting(true)
-    const remaining: string[] = []
+    const remaining: PendingFile[] = []
     let success = 0
     let failed = 0
     let blocked = false
-    for (const path of queue) {
+    for (const item of queue) {
       if (blocked) {
-        remaining.push(path)
+        remaining.push(item)
         continue
       }
       const resp = (await r.post("/fs/encode", {
-        path,
-        dst_dir: standardizePath(outputDir()),
-        profile: buildProfile(),
+        path: item.path,
+        dst_dir: item.dstDir,
+        profile: item.profile,
       })) as unknown as Resp<unknown>
       const ok = resp.code === 200 || resp.code === 202
       if (ok) {
         success++
       } else if (resp.code === 429) {
         blocked = true
-        retryAt = Date.now() + 60000
-        remaining.push(path)
+        retryAt = Date.now() + 15000
+        remaining.push(item)
         continue
       } else {
         failed++
       }
-      setResults((prev) => ({ ...prev, [path]: { ok, message: resp.message } }))
+      setResults((prev) => ({
+        ...prev,
+        [item.path]: { ok, message: resp.message },
+      }))
     }
-    setPendingPaths(remaining)
+    setPending(remaining)
     setStarting(false)
     if (notifyResult && success > 0) {
       notify.success(t("manage.encode_batch.start_success", { count: success }))
@@ -276,7 +267,6 @@ const EncodeBatch = () => {
     if (notifyResult && failed > 0) {
       notify.error(t("manage.encode_batch.start_failed", { count: failed }))
     }
-    void loadJobs()
   }
 
   const startAll = async () => {
@@ -289,44 +279,10 @@ const EncodeBatch = () => {
       return
     }
     retryAt = 0
-    setPendingPaths(files().map((file) => file.path))
+    const dstDir = standardizePath(outputDir())
+    const profile = buildProfile()
+    setPending(files().map((file) => ({ path: file.path, dstDir, profile })))
     await flushPending()
-  }
-
-  const loadJobs = async (notifyError = false) => {
-    const resp = (await r.get("/fs/encode/jobs")) as unknown as Resp<
-      EncodeJob[]
-    >
-    if (resp.code === 200) {
-      setJobs(resp.data ?? [])
-    } else if (notifyError) {
-      handleResp(resp)
-    }
-  }
-
-  const refreshJobs = async () => {
-    setJobsLoading(true)
-    await loadJobs(true)
-    // Refresh only the item list here: reloading the full watcher status
-    // would overwrite folder/profile edits the user has not saved yet.
-    await loadWatcherItems()
-    setJobsLoading(false)
-  }
-
-  const cancelJob = async (id: string) => {
-    setCancelLoading(id)
-    const resp = (await r.post("/fs/encode/cancel", {
-      job_id: id,
-    })) as unknown as Resp<unknown>
-    handleResp(
-      resp,
-      () => {
-        notify.success(t("manage.encode_batch.cancelled"))
-        void loadJobs()
-      },
-      () => notify.error(t("manage.encode_batch.cancel_failed")),
-    )
-    setCancelLoading("")
   }
 
   const applyWatcherStatus = (status: EncodeWatcherStatus) => {
@@ -443,18 +399,81 @@ const EncodeBatch = () => {
   const formatWatcherTime = (value?: string | null) =>
     value ? new Date(value).toLocaleString() : "-"
 
-  const isActive = (status: string) => activeStatuses.includes(status)
-  const percent = (progress: number) =>
-    Math.round((Number.isFinite(progress) ? progress : 0) * 100)
+  const isPending = (path: string) =>
+    pending().some((item) => item.path === path)
 
-  void loadJobs()
+  // Self-scheduling poller (mirrors Encode.tsx pattern, component-local).
+  // Tick body: refresh watcher items, then flush the pending submit queue.
+  // Never calls loadWatcher()/applyWatcherStatus() here — that would clobber
+  // unsaved form edits.
+  let refreshing = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let disposed = false
+
+  const NON_TERMINAL_WATCHER_STATUSES = new Set([
+    "waiting",
+    "validating",
+    "ready",
+    "queued",
+  ])
+
+  const schedule = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    if (disposed) return
+    if (typeof document !== "undefined" && document.hidden) return
+    const hasPendingQueue = pending().length > 0
+    const hasNonTerminalItem = watcherItems().some((item) =>
+      NON_TERMINAL_WATCHER_STATUSES.has(item.status),
+    )
+    const delay = hasPendingQueue || hasNonTerminalItem ? 3000 : 15000
+    timer = setTimeout(() => {
+      if (typeof document !== "undefined" && document.hidden) return
+      void runTick()
+    }, delay)
+  }
+
+  const runTick = async () => {
+    if (refreshing) return
+    refreshing = true
+    try {
+      await loadWatcherItems()
+      await flushPending(false)
+    } finally {
+      refreshing = false
+      schedule()
+    }
+  }
+
+  const visibilityHandler = () => {
+    if (typeof document !== "undefined" && document.hidden) {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+      return
+    }
+    void runTick()
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", visibilityHandler)
+  }
+
   void loadWatcher()
-  void loadWatcherItems()
-  const interval = setInterval(() => {
-    void loadJobs()
-    void flushPending(false)
-  }, 3000)
-  onCleanup(() => clearInterval(interval))
+  void runTick()
+
+  onCleanup(() => {
+    disposed = true
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", visibilityHandler)
+    }
+  })
 
   const headerProps = {
     fontWeight: "bold",
@@ -549,10 +568,10 @@ const EncodeBatch = () => {
               })}
             </Text>
           </Show>
-          <Show when={pendingPaths().length > 0}>
+          <Show when={pending().length > 0}>
             <Text fontSize="$sm" color="$neutral11">
               {t("manage.encode_batch.waiting_slot", {
-                count: pendingPaths().length,
+                count: pending().length,
               })}
             </Text>
           </Show>
@@ -560,7 +579,7 @@ const EncodeBatch = () => {
             loading={starting()}
             disabled={
               starting() ||
-              pendingPaths().length > 0 ||
+              pending().length > 0 ||
               files().length === 0 ||
               (sameDir() && !deleteSource())
             }
@@ -664,6 +683,13 @@ const EncodeBatch = () => {
               onClick={() => void scanWatcherNow()}
             >
               {t("manage.encode_batch.watcher_scan_now")}
+            </Button>
+            <Button
+              size="sm"
+              colorScheme="accent"
+              onClick={() => to("/@manage/tasks/encode")}
+            >
+              {t("manage.encode_batch.view_jobs_on_encode_page")}
             </Button>
           </HStack>
           <Show when={watcherItems().length > 0}>
@@ -769,7 +795,7 @@ const EncodeBatch = () => {
                     <Show
                       when={results()[file.path]}
                       fallback={
-                        <Show when={pendingPaths().includes(file.path)}>
+                        <Show when={isPending(file.path)}>
                           <Badge colorScheme="neutral">
                             {t("manage.encode_batch.waiting")}
                           </Badge>
@@ -903,110 +929,6 @@ const EncodeBatch = () => {
           </HStack>
         </VStack>
       </VStack>
-
-      <HStack w="$full" justifyContent="space-between" alignItems="center">
-        <Heading size="lg">{t("manage.encode_batch.jobs")}</Heading>
-        <Button
-          size="sm"
-          colorScheme="neutral"
-          loading={jobsLoading()}
-          onClick={() => refreshJobs()}
-        >
-          {t("manage.encode_batch.refresh")}
-        </Button>
-      </HStack>
-
-      <Show
-        when={jobs().length > 0}
-        fallback={
-          <Text color="$neutral11">{t("manage.encode_batch.empty_jobs")}</Text>
-        }
-      >
-        <VStack w="$full" spacing="$2">
-          <For each={jobs()}>
-            {(job) => (
-              <VStack
-                w="$full"
-                spacing="$2"
-                p="$3"
-                borderWidth="1px"
-                borderColor="$neutral4"
-                rounded="$lg"
-              >
-                <HStack
-                  w="$full"
-                  justifyContent="space-between"
-                  alignItems="center"
-                  flexWrap="wrap"
-                  spacing="$2"
-                >
-                  <HStack spacing="$2" alignItems="center" flexWrap="wrap">
-                    <Badge colorScheme={statusColor(job.status)}>
-                      {job.status}
-                    </Badge>
-                    <Text fontSize="$xs" color="$neutral11" fontFamily="$mono">
-                      {job.id}
-                    </Text>
-                  </HStack>
-                  <HStack spacing="$2" alignItems="center">
-                    <Text fontSize="$sm" fontWeight="bold">
-                      {percent(job.progress)}%
-                    </Text>
-                    <Show when={isActive(job.status)}>
-                      <Button
-                        size="xs"
-                        colorScheme="danger"
-                        loading={cancelLoading() === job.id}
-                        onClick={() => cancelJob(job.id)}
-                      >
-                        {t("manage.encode_batch.cancel")}
-                      </Button>
-                    </Show>
-                  </HStack>
-                </HStack>
-
-                <VStack w="$full" alignItems="start" spacing="0">
-                  <Text fontSize="$xs" color="$neutral11">
-                    {t("manage.encode_batch.source")}
-                  </Text>
-                  <Text
-                    fontSize="$sm"
-                    fontFamily="$mono"
-                    css={{ wordBreak: "break-all" }}
-                  >
-                    {job.source_path || "-"}
-                  </Text>
-                </VStack>
-
-                <Progress w="$full" size="xs" value={percent(job.progress)}>
-                  <ProgressIndicator />
-                </Progress>
-
-                <HStack spacing="$4" flexWrap="wrap">
-                  <Text fontSize="$sm" color="$neutral11">
-                    {t("manage.encode_batch.speed")}: {job.speed || "-"}
-                    {job.eta > 0 ? ` · ${formatDuration(job.eta)}` : ""}
-                  </Text>
-                  <Show when={job.error || job.error_code}>
-                    <Text
-                      fontSize="$sm"
-                      color="$danger11"
-                      css={{ wordBreak: "break-all" }}
-                    >
-                      {t("manage.encode_batch.error")}:{" "}
-                      {job.error || job.error_code}
-                    </Text>
-                  </Show>
-                </HStack>
-              </VStack>
-            )}
-          </For>
-        </VStack>
-      </Show>
-
-      <Show when={jobsLoading() && jobs().length === 0}>
-        <Spinner size="sm" />
-      </Show>
     </VStack>
   )
 }

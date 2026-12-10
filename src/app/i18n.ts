@@ -20,14 +20,16 @@ export const languages = Object.keys(langs).map((langPath) => {
   return { code: langCode, lang: langName }
 })
 
-// determine browser's default language
-const userLang = navigator.language.toLowerCase()
-const defaultLang =
-  languages.find((lang) => lang.code.toLowerCase() === userLang)?.code ||
-  languages.find(
-    (lang) => lang.code.toLowerCase().split("-")[0] === userLang.split("-")[0],
-  )?.code ||
-  "en"
+// Default language: Indonesian. User can still switch via language selector.
+const defaultLang = "id"
+
+// One-time migration: clear old language preference so new default ("id") takes effect
+const LANG_VERSION_KEY = "lang-version"
+const CURRENT_LANG_VERSION = "3"
+if (localStorage.getItem(LANG_VERSION_KEY) !== CURRENT_LANG_VERSION) {
+  localStorage.removeItem("lang")
+  localStorage.setItem(LANG_VERSION_KEY, CURRENT_LANG_VERSION)
+}
 
 // Get initial language from localStorage or fallback to defaultLang
 export let initialLang = localStorage.getItem("lang") ?? defaultLang

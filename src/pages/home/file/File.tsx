@@ -1,4 +1,4 @@
-import { HStack, VStack } from "@hope-ui/solid"
+import { Grid, HStack, VStack } from "@hope-ui/solid"
 import { createMemo, ErrorBoundary, Show, Suspense } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { Error, FullLoading, SelectWrapper } from "~/components"
@@ -6,6 +6,7 @@ import { objStore } from "~/store"
 import { useRouter } from "~/hooks"
 import { Download } from "../previews/download"
 import { OpenWith } from "./open-with"
+import { DetailSidebar } from "./DetailSidebar"
 import { getPreviews } from "../previews"
 
 const File = () => {
@@ -22,29 +23,40 @@ const File = () => {
   })
 
   return (
-    <Show when={previews.length > 1} fallback={<Download openWith />}>
-      <VStack w="$full" spacing="$2">
-        <HStack w="$full" spacing="$2">
-          <SelectWrapper
-            alwaysShowBorder
-            value={cur()?.key || ""}
-            onChange={(key) => {
-              setSearchParams({ preview: key }, { replace: true })
-            }}
-            options={previews.map((item) => ({
-              value: item.key,
-              label: item.name,
-            }))}
-          />
-          <OpenWith />
-        </HStack>
-        <ErrorBoundary fallback={(err) => <Error msg={String(err)} />}>
-          <Suspense fallback={<FullLoading />}>
-            <Dynamic component={cur()?.component} />
-          </Suspense>
-        </ErrorBoundary>
-      </VStack>
-    </Show>
+    <Grid
+      w="$full"
+      templateColumns={{
+        "@initial": "1fr",
+        "@lg": "minmax(0, 1fr) 300px",
+      }}
+      gap="$2"
+      alignItems="stretch"
+    >
+      <Show when={previews.length > 1} fallback={<Download openWith />}>
+        <VStack w="$full" spacing="$2" minW="0" h="$full">
+          <HStack w="$full" spacing="$2">
+            <SelectWrapper
+              alwaysShowBorder
+              value={cur()?.key || ""}
+              onChange={(key) => {
+                setSearchParams({ preview: key }, { replace: true })
+              }}
+              options={previews.map((item) => ({
+                value: item.key,
+                label: item.name,
+              }))}
+            />
+            <OpenWith />
+          </HStack>
+          <ErrorBoundary fallback={(err) => <Error msg={String(err)} />}>
+            <Suspense fallback={<FullLoading />}>
+              <Dynamic component={cur()?.component} />
+            </Suspense>
+          </ErrorBoundary>
+        </VStack>
+      </Show>
+      <DetailSidebar />
+    </Grid>
   )
 }
 

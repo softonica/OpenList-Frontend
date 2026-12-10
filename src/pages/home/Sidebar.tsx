@@ -1,6 +1,14 @@
-import { Box } from "@hope-ui/solid"
+import {
+  Anchor,
+  Box,
+  Divider,
+  HStack,
+  Icon,
+  Text,
+  VStack,
+} from "@hope-ui/solid"
 import { Motion } from "solid-motionone"
-import { useLocation } from "@solidjs/router"
+import { Link, useLocation } from "@solidjs/router"
 import {
   Show,
   createEffect,
@@ -10,13 +18,17 @@ import {
   onCleanup,
   onMount,
 } from "solid-js"
+import { OcWorkflow2 } from "solid-icons/oc"
+import { IoHomeOutline } from "solid-icons/io"
 import { FolderTree, FolderTreeHandler } from "~/components"
-import { useRouter } from "~/hooks"
+import { useRouter, useT } from "~/hooks"
 import { local, objStore } from "~/store"
+import { hoverColor } from "~/utils"
 import { objBoxRef } from "./Obj"
 
 function SidebarPanel() {
   const { to } = useRouter()
+  const t = useT()
   const location = useLocation()
 
   const [folderTreeHandler, setFolderTreeHandler] =
@@ -95,6 +107,41 @@ function SidebarPanel() {
         onChange={(path) => to(path)}
         handle={(handler) => setFolderTreeHandler(handler)}
       />
+      <Divider my="$2" _dark={{ borderColor: "$whiteAlpha5" }} />
+      <VStack spacing="$1" alignItems="start" w="$full">
+        <Anchor
+          as={Link}
+          href="/@manage/tasks"
+          w="$full"
+          px="$2"
+          py="$1_5"
+          rounded="$md"
+          cursor="pointer"
+          fontSize="$sm"
+          _hover={{ backgroundColor: hoverColor(), textDecoration: "none" }}
+        >
+          <HStack spacing="$2">
+            <Icon as={OcWorkflow2} boxSize="$4" color="$info9" />
+            <Text>{t("manage.sidemenu.tasks")}</Text>
+          </HStack>
+        </Anchor>
+        <Anchor
+          as={Link}
+          href="/@manage"
+          w="$full"
+          px="$2"
+          py="$1_5"
+          rounded="$md"
+          cursor="pointer"
+          fontSize="$sm"
+          _hover={{ backgroundColor: hoverColor(), textDecoration: "none" }}
+        >
+          <HStack spacing="$2">
+            <Icon as={IoHomeOutline} boxSize="$4" color="$neutral9" />
+            <Text>{t("manage.sidemenu.profile")}</Text>
+          </HStack>
+        </Anchor>
+      </VStack>
     </Box>
   )
 }

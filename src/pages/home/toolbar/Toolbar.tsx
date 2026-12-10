@@ -14,12 +14,13 @@ import {
   TransferSeedGenerator,
 } from "./OfflineDownloadEnhanced"
 import { PackageDownloadModal } from "./Download"
-import { lazy } from "solid-js"
+import { lazy, Show } from "solid-js"
 import { ModalWrapper } from "./ModalWrapper"
 import { LocalSettings } from "./LocalSettings"
 import { BackTop } from "./BackTop"
 import { Decompress } from "./Decompress"
 import { Share } from "./Share"
+import { useRouter } from "~/hooks"
 
 const Upload = lazy(() => import("../uploads/Upload"))
 
@@ -49,9 +50,12 @@ export const Modal = () => {
 }
 
 export const Toolbar = () => {
+  const { isShare } = useRouter()
   return (
     <Portal>
-      <Right />
+      <Show when={!isShare()}>
+        <Right />
+      </Show>
       <Center />
       <Modal />
       <BackTop />

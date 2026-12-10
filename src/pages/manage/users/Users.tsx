@@ -21,13 +21,7 @@ import {
   useT,
 } from "~/hooks"
 import { handleResp, notify, r } from "~/utils"
-import {
-  UserPermissions,
-  User,
-  UserMethods,
-  PPageResp,
-  PEmptyResp,
-} from "~/types"
+import { UserPermissions, User, PPageResp, PEmptyResp } from "~/types"
 import { DeletePopover } from "../common/DeletePopover"
 import { Wether } from "~/components"
 
@@ -37,26 +31,32 @@ const Role = (props: { role: number }) => {
     { name: "guest", color: "neutral" },
     { name: "admin", color: "accent" },
   ]
-  return (
-    <Badge colorScheme={roles[props.role].color as any}>
-      {roles[props.role].name}
-    </Badge>
-  )
+  // Normalize role: some cores return array [2] or undefined
+  const rawRole = props.role
+  const roleIndex = Array.isArray(rawRole)
+    ? rawRole.length > 0
+      ? Math.max(...rawRole)
+      : 0
+    : typeof rawRole === "number"
+      ? rawRole
+      : 0
+  const safe = roles[roleIndex] ?? roles[0]
+  return <Badge colorScheme={safe.color as any}>{safe.name}</Badge>
 }
 
 const Permissions = (props: { user: User }) => {
   const t = useT()
   const color = (can: boolean) => `$${can ? "success" : "danger"}9`
+  // show what the user can actually do: own mask OR the role mask granted in
+  // the Role Manager (falls back to the raw own mask when not provided)
+  const perm = () => props.user.effective_permission ?? props.user.permission
+  const can = (bit: number) => ((perm() >> bit) & 1) == 1
   return (
     <HStack spacing="$0_5">
       <For each={UserPermissions}>
         {(item, i) => (
           <Tooltip label={t(`users.permissions.${item}`)}>
-            <Box
-              boxSize="$2"
-              rounded="$full"
-              bg={color(UserMethods.can(props.user, i()))}
-            ></Box>
+            <Box boxSize="$2" rounded="$full" bg={color(can(i()))}></Box>
           </Tooltip>
         )}
       </For>

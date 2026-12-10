@@ -2,6 +2,8 @@ export enum UserRole {
   GENERAL,
   GUEST,
   ADMIN,
+  MINIMAX,
+  PERTAMAX,
 }
 
 export interface User {
@@ -14,6 +16,10 @@ export interface User {
   sso_id: string
   disabled: boolean
   allow_ldap: boolean
+  storage_quota?: number
+  storage_used?: number
+  /** own mask OR role mask (admin responses / me) — what the user can actually do */
+  effective_permission?: number
   // otp: boolean;
 }
 
@@ -36,10 +42,23 @@ export const UserPermissions = [
   "customize_share_id",
 ] as const
 
+// Helper: some cores (v3.x) return role as array [2] instead of number 2.
+// Normalize to a single number for comparison.
+const normalizeRole = (role: unknown): number => {
+  if (Array.isArray(role)) return role.length > 0 ? Math.max(...role) : 0
+  return typeof role === "number" ? role : 0
+}
+
 export const UserMethods = {
-  is_guest: (user: User) => user.role === UserRole.GUEST,
-  is_admin: (user: User) => user.role === UserRole.ADMIN,
-  is_general: (user: User) => user.role === UserRole.GENERAL,
+  is_guest: (user: User) => normalizeRole(user.role) === UserRole.GUEST,
+  is_admin: (user: User) => normalizeRole(user.role) === UserRole.ADMIN,
+  is_general: (user: User) => {
+    // "general-like": any non-guest, non-admin role (GENERAL, MINIMAX, PERTAMAX).
+    // The Minimax/Pertamax tiers differ from General only in daily bandwidth
+    // quota; for UI access they behave as general users.
+    const r = normalizeRole(user.role)
+    return r !== UserRole.GUEST && r !== UserRole.ADMIN
+  },
   can: (user: User, permission: number) => {
     return ((user.permission >> permission) & 1) == 1
   },
