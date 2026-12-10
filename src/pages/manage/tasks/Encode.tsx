@@ -24,8 +24,9 @@ import { createStore, reconcile } from "solid-js/store"
 import { Paginator, SelectWrapper } from "~/components"
 import { useFetch, useManageTitle, useT } from "~/hooks"
 import type { EncodeJob, EncodeOverview, EncodeStatus } from "~/types/encode"
-import { formatDuration, PEmptyResp, PResp } from "~/types"
+import { UserMethods, formatDuration, PEmptyResp, PResp } from "~/types"
 import { handleResp, notify, r } from "~/utils"
+import { me } from "~/store"
 import { orderJobIds } from "~/utils/encodeFormat"
 import EncodeJobCard from "./EncodeJobCard"
 
@@ -115,6 +116,7 @@ interface FinishedSectionProps {
   deleteLoading: () => boolean
   onClearFinished: () => void
   clearLoading: () => boolean
+  adminControls?: boolean
 }
 
 const FinishedJobsSection = (props: FinishedSectionProps) => {
@@ -187,24 +189,28 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
         >
           {t("global.refresh")}
         </Button>
-        <Button
-          colorScheme="danger"
-          loading={props.clearLoading()}
-          disabled={filtered().length === 0}
-          onClick={() => props.onClearFinished()}
-        >
-          {t("manage.encode_admin.clear_finished")}
-        </Button>
-        <Button
-          colorScheme="warning"
-          loading={props.deleteSelectedLoading()}
-          disabled={selectedInSection().length === 0}
-          onClick={() =>
-            props.onDeleteSelected(selectedInSection().map((job) => job.id))
-          }
-        >
-          {t("tasks.delete_selected")}
-        </Button>
+        <Show when={props.adminControls !== false}>
+          <Button
+            colorScheme="danger"
+            loading={props.clearLoading()}
+            disabled={filtered().length === 0}
+            onClick={() => props.onClearFinished()}
+          >
+            {t("manage.encode_admin.clear_finished")}
+          </Button>
+        </Show>
+        <Show when={props.adminControls !== false}>
+          <Button
+            colorScheme="warning"
+            loading={props.deleteSelectedLoading()}
+            disabled={selectedInSection().length === 0}
+            onClick={() =>
+              props.onDeleteSelected(selectedInSection().map((job) => job.id))
+            }
+          >
+            {t("tasks.delete_selected")}
+          </Button>
+        </Show>
         <Input
           width="auto"
           placeholder={t("tasks.filter")}
@@ -223,12 +229,14 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
       >
         <HStack class="title" w="$full" minW="1280px" spacing="$2" p="$2">
           <HStack w="2rem">
-            <Checkbox
-              disabled={filtered().length === 0}
-              checked={allSelected()}
-              indeterminate={isIndeterminate()}
-              onChange={(e: any) => selectAll(e.target.checked as boolean)}
-            />
+            <Show when={props.adminControls !== false}>
+              <Checkbox
+                disabled={filtered().length === 0}
+                checked={allSelected()}
+                indeterminate={isIndeterminate()}
+                onChange={(e: any) => selectAll(e.target.checked as boolean)}
+              />
+            </Show>
           </HStack>
           <Text w="7rem" {...headerProps} {...sortHeaderProps("status")}>
             {t("manage.encode_admin.status")}
@@ -280,15 +288,17 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
                 p="$2"
               >
                 <HStack w="2rem">
-                  <Checkbox
-                    checked={props.selected().has(job.id)}
-                    onChange={(e: any) =>
-                      props.onToggleSelected(
-                        job.id,
-                        e.target.checked as boolean,
-                      )
-                    }
-                  />
+                  <Show when={props.adminControls !== false}>
+                    <Checkbox
+                      checked={props.selected().has(job.id)}
+                      onChange={(e: any) =>
+                        props.onToggleSelected(
+                          job.id,
+                          e.target.checked as boolean,
+                        )
+                      }
+                    />
+                  </Show>
                 </HStack>
                 <HStack w="7rem">
                   <Badge colorScheme={statusColor(job.status)}>
@@ -324,14 +334,16 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
                   >
                     {t("manage.encode_admin.details")}
                   </Button>
-                  <Button
-                    size="xs"
-                    colorScheme="danger"
-                    loading={props.deleteLoading()}
-                    onClick={() => props.onDeleteOne(job.id)}
-                  >
-                    {t("manage.encode_admin.delete")}
-                  </Button>
+                  <Show when={props.adminControls !== false}>
+                    <Button
+                      size="xs"
+                      colorScheme="danger"
+                      loading={props.deleteLoading()}
+                      onClick={() => props.onDeleteOne(job.id)}
+                    >
+                      {t("manage.encode_admin.delete")}
+                    </Button>
+                  </Show>
                 </Flex>
               </HStack>
               <Show when={props.expanded().has(job.id)}>
@@ -381,6 +393,7 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
 const Encode = () => {
   const t = useT()
   useManageTitle("manage.sidemenu.encode_jobs")
+  const isAdmin = () => UserMethods.is_admin(me())
 
   const slotLabel = (status?: EncodeStatus) => {
     switch (status) {
@@ -398,7 +411,7 @@ const Encode = () => {
   }
 
   const [loading, getJobs] = useFetch((): PResp<EncodeJob[]> =>
-    r.get("/admin/encode/jobs"),
+    r.get(isAdmin() ? "/admin/encode/jobs" : "/fs/encode/jobs"),
   )
   const [, getOverview] = useFetch((): PResp<EncodeOverview> =>
     r.get("/admin/encode/overview"),
@@ -414,6 +427,8 @@ const Encode = () => {
   const [sortReverse, setSortReverse] = createSignal(false)
   const [activePage, setActivePage] = createSignal(1)
   const [bulkLoading, setBulkLoading] = createSignal(false)
+  const [lastRefreshOk, setLastRefreshOk] = createSignal(false)
+  const [lastActiveCount, setLastActiveCount] = createSignal(0)
 
   let resetActivePaginator: (() => void) | undefined
   const resetActivePage = () => {
@@ -423,29 +438,44 @@ const Encode = () => {
 
   const refresh = async () => {
     // Start both requests together; overview never blocks the job list.
-    const overviewTask = getOverview().then((overviewResp) => {
-      handleResp(
-        overviewResp,
-        (data) => setOverview(data ?? null),
-        () => setOverview(null),
-        true,
-        false,
-      )
-    })
-    const jobsResp = await getJobs()
-    handleResp(jobsResp, (data) => {
-      const incoming = data ?? []
-      const ids = new Set(incoming.map((job) => job.id))
-      const next: Record<string, EncodeJob> = {}
-      for (const job of incoming) {
-        next[job.id] = job
-      }
-      setJobs(reconcile(next))
-      const active = incoming.filter((job) => isActive(job.status))
-      setOrder((prev) => orderJobIds(prev, active, activeSort()))
-      setSelected((prev) => new Set([...prev].filter((id) => ids.has(id))))
-      setExpanded((prev) => new Set([...prev].filter((id) => ids.has(id))))
-    })
+    // Non-admin never calls overview; it stays null and counts fall back to
+    // the job list (handled by fallbackCounts).
+    const overviewTask = isAdmin()
+      ? getOverview().then((overviewResp) => {
+          handleResp(
+            overviewResp,
+            (data) => setOverview(data ?? null),
+            () => setOverview(null),
+            true,
+            false,
+          )
+        })
+      : Promise.resolve()
+    let ok = false
+    try {
+      const jobsResp = await getJobs()
+      handleResp(jobsResp, (data) => {
+        const incoming = data ?? []
+        const ids = new Set(incoming.map((job) => job.id))
+        const next: Record<string, EncodeJob> = {}
+        for (const job of incoming) {
+          next[job.id] = job
+        }
+        setJobs(reconcile(next))
+        const active = incoming.filter((job) => isActive(job.status))
+        setOrder((prev) => orderJobIds(prev, active, activeSort()))
+        setSelected((prev) => new Set([...prev].filter((id) => ids.has(id))))
+        setExpanded((prev) => new Set([...prev].filter((id) => ids.has(id))))
+        setLastActiveCount(active.length)
+      })
+      ok = jobsResp.code === 200
+    } catch (_) {
+      ok = false
+    }
+    setLastRefreshOk(ok)
+    if (!isAdmin()) {
+      setOverview(null)
+    }
     await overviewTask
   }
   refresh()
@@ -453,7 +483,9 @@ const Encode = () => {
   onCleanup(() => clearInterval(interval))
 
   const [cancelLoading, cancelJob] = useFetch((job_id: string): PEmptyResp =>
-    r.post("/admin/encode/cancel", { job_id }),
+    r.post(isAdmin() ? "/admin/encode/cancel" : "/fs/encode/cancel", {
+      job_id,
+    }),
   )
   const [, pauseJob] = useFetch((job_id: string): PEmptyResp =>
     r.post("/admin/encode/pause", { job_id }),
@@ -894,7 +926,7 @@ const Encode = () => {
               </HStack>
             </Show>
           </HStack>
-          <Show when={showBanner()}>
+          <Show when={isAdmin() && showBanner()}>
             <Box
               w="$full"
               p="$3"
@@ -937,14 +969,18 @@ const Encode = () => {
         </VStack>
 
         <HStack gap="$2" flexWrap="wrap" alignItems="center">
-          <Checkbox
-            aria-label={t("manage.encode_admin.select_all")}
-            disabled={activeFilteredIds().length === 0}
-            checked={allSelected()}
-            indeterminate={isIndeterminate()}
-            onChange={(e: any) => toggleSelectAll(e.target.checked as boolean)}
-          />
-          <Show when={pauseSupported()}>
+          <Show when={isAdmin()}>
+            <Checkbox
+              aria-label={t("manage.encode_admin.select_all")}
+              disabled={activeFilteredIds().length === 0}
+              checked={allSelected()}
+              indeterminate={isIndeterminate()}
+              onChange={(e: any) =>
+                toggleSelectAll(e.target.checked as boolean)
+              }
+            />
+          </Show>
+          <Show when={isAdmin() && pauseSupported()}>
             <Button
               colorScheme="warning"
               loading={bulkLoading()}
@@ -978,20 +1014,22 @@ const Encode = () => {
               {t("manage.encode_admin.resume_selected")}
             </Button>
           </Show>
-          <Button
-            colorScheme="danger"
-            loading={bulkLoading()}
-            disabled={bulkLoading() || selectedActiveIds().length === 0}
-            onClick={() =>
-              void runBulk(
-                selectedActiveIds(),
-                cancelJob,
-                "manage.encode_admin.bulk_cancelled",
-              )
-            }
-          >
-            {t("manage.encode_admin.cancel_selected")}
-          </Button>
+          <Show when={isAdmin()}>
+            <Button
+              colorScheme="danger"
+              loading={bulkLoading()}
+              disabled={bulkLoading() || selectedActiveIds().length === 0}
+              onClick={() =>
+                void runBulk(
+                  selectedActiveIds(),
+                  cancelJob,
+                  "manage.encode_admin.bulk_cancelled",
+                )
+              }
+            >
+              {t("manage.encode_admin.cancel_selected")}
+            </Button>
+          </Show>
           <Button
             colorScheme="neutral"
             disabled={activeFilteredIds().length === 0}
@@ -1044,7 +1082,8 @@ const Encode = () => {
                 <EncodeJobCard
                   job={jobs[id]}
                   queuePosition={queuePositions()[id]}
-                  pauseSupported={pauseSupported()}
+                  pauseSupported={isAdmin() && pauseSupported()}
+                  showSelection={isAdmin()}
                   selected={selected().has(id)}
                   expanded={expanded().has(id)}
                   onToggleSelected={(value) => toggleSelected(id, value)}
@@ -1098,6 +1137,7 @@ const Encode = () => {
         deleteLoading={() => !!deleteLoading()}
         onClearFinished={() => void onClearFinished()}
         clearLoading={() => !!clearLoading()}
+        adminControls={isAdmin()}
       />
     </VStack>
   )

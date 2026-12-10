@@ -238,6 +238,7 @@
     "cancelled": "Encode job cancelled",
     "cancel_failed": "Failed to cancel encode job",
     "empty_jobs": "No encode jobs yet",
+    "view_jobs_on_encode_page": "View jobs on Encode page",
     "refresh": "Refresh",
     "files_found": "{{count}} file(s) found",
     "size": "Size",

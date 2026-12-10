@@ -158,7 +158,7 @@ export const side_menu_items: SideMenuItem[] = [
         title: "manage.sidemenu.encode_jobs",
         icon: BsHddStack,
         to: "/@manage/tasks/encode",
-        role: UserRole.ADMIN,
+        role: UserRole.GENERAL,
         component: lazy(() => import("./tasks/Encode")),
       },
       // {

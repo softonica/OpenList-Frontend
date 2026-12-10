@@ -45,6 +45,7 @@ export interface EncodeJobCardProps {
   pauseSupported: boolean
   selected: boolean
   expanded: boolean
+  showSelection?: boolean
   onToggleSelected: (value: boolean) => void
   onToggleExpanded: () => void
   onPause: () => void
@@ -525,16 +526,18 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
       minW="0"
     >
       <Flex w="$full" alignItems="flex-start" gap="$3">
-        <Checkbox
-          mt="$1"
-          aria-label={t("manage.encode_admin.select_job", {
-            name: baseName(props.job.source_path),
-          })}
-          checked={props.selected}
-          onChange={(e: any) =>
-            props.onToggleSelected(e.target.checked as boolean)
-          }
-        />
+        <Show when={props.showSelection !== false}>
+          <Checkbox
+            mt="$1"
+            aria-label={t("manage.encode_admin.select_job", {
+              name: baseName(props.job.source_path),
+            })}
+            checked={props.selected}
+            onChange={(e: any) =>
+              props.onToggleSelected(e.target.checked as boolean)
+            }
+          />
+        </Show>
         <Flex
           w="40px"
           h="40px"
