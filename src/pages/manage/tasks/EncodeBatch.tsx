@@ -8,16 +8,13 @@ import {
   Heading,
   HStack,
   Input,
-  Progress,
-  ProgressIndicator,
-  Spinner,
   Text,
   VStack,
 } from "@hope-ui/solid"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import { FolderPicker, SelectWrapper } from "~/components"
 import { useManageTitle, useRouter, useT } from "~/hooks"
-import { Resp, formatDuration } from "~/types"
+import { Resp } from "~/types"
 import type {
   EncodeWatcherItem,
   EncodeWatcherStatus,
@@ -34,7 +31,6 @@ import {
   ext,
   fsList,
   getFileSize,
-  handleResp,
   notify,
   pathJoin,
   r,
@@ -405,15 +401,79 @@ const EncodeBatch = () => {
 
   const isPending = (path: string) =>
     pending().some((item) => item.path === path)
-  const percent = (progress: number) =>
-    Math.round((Number.isFinite(progress) ? progress : 0) * 100)
+
+  // Self-scheduling poller (mirrors Encode.tsx pattern, component-local).
+  // Tick body: refresh watcher items, then flush the pending submit queue.
+  // Never calls loadWatcher()/applyWatcherStatus() here — that would clobber
+  // unsaved form edits.
+  let refreshing = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let disposed = false
+
+  const NON_TERMINAL_WATCHER_STATUSES = new Set([
+    "waiting",
+    "validating",
+    "ready",
+    "queued",
+  ])
+
+  const schedule = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    if (disposed) return
+    if (typeof document !== "undefined" && document.hidden) return
+    const hasPendingQueue = pending().length > 0
+    const hasNonTerminalItem = watcherItems().some((item) =>
+      NON_TERMINAL_WATCHER_STATUSES.has(item.status),
+    )
+    const delay = hasPendingQueue || hasNonTerminalItem ? 3000 : 15000
+    timer = setTimeout(() => {
+      if (typeof document !== "undefined" && document.hidden) return
+      void runTick()
+    }, delay)
+  }
+
+  const runTick = async () => {
+    if (refreshing) return
+    refreshing = true
+    try {
+      await loadWatcherItems()
+      await flushPending(false)
+    } finally {
+      refreshing = false
+      schedule()
+    }
+  }
+
+  const visibilityHandler = () => {
+    if (typeof document !== "undefined" && document.hidden) {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+      return
+    }
+    void runTick()
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", visibilityHandler)
+  }
 
   void loadWatcher()
-  void loadWatcherItems()
-  const interval = setInterval(() => {
-    void flushPending(false)
-  }, 3000)
-  onCleanup(() => clearInterval(interval))
+  void runTick()
+
+  onCleanup(() => {
+    disposed = true
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", visibilityHandler)
+    }
+  })
 
   const headerProps = {
     fontWeight: "bold",
