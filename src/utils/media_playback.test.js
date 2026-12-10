@@ -228,7 +228,7 @@ test("401 redirect preserves the complete media query and hash and keeps manage 
 test("ISO episode selection records its URL position and reaches the existing alternative layer", () => {
   const text = source("../pages/media/video/VideoLibrary.tsx")
   const body = text.match(
-    /const playEpisode = ([\s\S]*?)\n  const closePlayer/,
+    /const playEpisode = ([\s\S]*?)\n {2}const closePlayer/,
   )[1]
   const positions = []
   const episode = { file_name: "disc.iso", index: 0 }
