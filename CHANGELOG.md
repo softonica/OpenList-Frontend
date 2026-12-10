@@ -115,6 +115,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 - **Hapus item watcher selesai dari UI** — item watcher berstatus Done/Rejected kini dapat dihapus per item maupun dibersihkan sekaligus dari panel watcher di halaman Encode Batch, dengan konfirmasi untuk clear finished dan pembaruan daftar/status setelah sukses. Implementasi: `src/utils/request_encode_watcher.ts`, `src/pages/manage/tasks/EncodeBatch.tsx`, `src/lang/en/manage.json`.
 
+- **Self-heal tab usang saat chunk gagal dimuat** — listener `vite:preloadError` pada entry (`src/main.tsx`) memuat ulang halaman sekali (dibatasi sessionStorage, anti-loop) agar tab lama pulih setelah deploy mengganti hash chunk.
+
 - **Perbaikan review akhir kartu encode aktif** — subbaris `encoding`/`paused`/`uploading`
   kini menampilkan resolusi sumber → target dan durasi (fallback ke frasa status
   bila metadata tidak tersedia), baris resolusi/durasi ditambahkan di Details,
