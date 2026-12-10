@@ -217,6 +217,24 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
     `as any`; `ItemProps` adalah discriminated union per `Type` literal yang
     tak bisa dipenuhi spread `DriverItem` generik.
 
+- **Polling daftar job encode kini berhenti saat tidak ada job aktif dan pause
+  saat tab tersembunyi** — halaman Encode (`src/pages/manage/tasks/Encode.tsx`)
+  tidak lagi mem-poll `/api/fs/encode` setiap 3 detik tanpa syarat; polling
+  hanya berjalan bila ada job aktif dan dijeda otomatis saat tab hidden via
+  `document.visibilityState`, sehingga beban server berkurang. Implementasi:
+  `src/pages/manage/tasks/Encode.tsx`.
+
+- **Item watcher Encode Batch kini refresh otomatis pada tick polling** —
+  `src/pages/manage/tasks/EncodeBatch.tsx` mem-poll status item watcher
+  (`GET /api/fs/encode/watcher/items`) setiap tick agar status item terbaru
+  (queued/processing/done/failed) ikut terbarui, bukan hanya daftar job.
+
+- **Semua daftar job encode dikonsolidasikan ke halaman Encode** — daftar
+  job encode yang sebelumnya tersebar di dua halaman kini tersedia di halaman
+  Encode; pengguna umum dapat melihat job miliknya sendiri, sedangkan kontrol
+  admin (batal, dsb.) tetap admin-only. Implementasi:
+  `src/pages/manage/tasks/Encode.tsx`.
+
 ### Added
 
 - **Menu Roles (Role Manager)** — halaman manage baru khusus admin di
