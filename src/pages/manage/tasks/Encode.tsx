@@ -436,7 +436,12 @@ const Encode = () => {
     setActivePage(1)
   }
 
-  const refresh = async () => {
+  let refreshing = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let disposed = false
+  let hasActiveJobs = true
+
+  const refresh = async (): Promise<{ ok: boolean; activeCount: number }> => {
     // Start both requests together; overview never blocks the job list.
     // Non-admin never calls overview; it stays null and counts fall back to
     // the job list (handled by fallbackCounts).
@@ -452,6 +457,7 @@ const Encode = () => {
         })
       : Promise.resolve()
     let ok = false
+    let activeCount = 0
     try {
       const jobsResp = await getJobs()
       handleResp(jobsResp, (data) => {
@@ -467,20 +473,74 @@ const Encode = () => {
         setSelected((prev) => new Set([...prev].filter((id) => ids.has(id))))
         setExpanded((prev) => new Set([...prev].filter((id) => ids.has(id))))
         setLastActiveCount(active.length)
+        activeCount = active.length
       })
       ok = jobsResp.code === 200
+      if (!ok) {
+        activeCount = 0
+      }
     } catch (_) {
       ok = false
+      activeCount = 0
     }
     setLastRefreshOk(ok)
     if (!isAdmin()) {
       setOverview(null)
     }
     await overviewTask
+    return { ok, activeCount }
   }
-  refresh()
-  const interval = setInterval(refresh, 3000)
-  onCleanup(() => clearInterval(interval))
+
+  const schedule = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    if (disposed) return
+    if (typeof document !== "undefined" && document.hidden) return
+    if (!hasActiveJobs) return
+    timer = setTimeout(() => {
+      if (typeof document !== "undefined" && document.hidden) return
+      void runRefresh()
+    }, 3000)
+  }
+
+  const runRefresh = async () => {
+    if (refreshing) return
+    refreshing = true
+    try {
+      const result = await refresh()
+      if (result.ok) {
+        hasActiveJobs = result.activeCount > 0
+      }
+    } finally {
+      refreshing = false
+      schedule()
+    }
+  }
+
+  const visibilityHandler = () => {
+    if (document.hidden) {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+      return
+    }
+    void runRefresh()
+  }
+  document.addEventListener("visibilitychange", visibilityHandler)
+
+  void runRefresh()
+
+  onCleanup(() => {
+    disposed = true
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    document.removeEventListener("visibilitychange", visibilityHandler)
+  })
 
   const [cancelLoading, cancelJob] = useFetch((job_id: string): PEmptyResp =>
     r.post(isAdmin() ? "/admin/encode/cancel" : "/fs/encode/cancel", {
@@ -735,7 +795,7 @@ const Encode = () => {
     handleResp(
       resp,
       () => {
-        void refresh()
+        void runRefresh()
       },
       (message) => {
         if (failureKey) {
@@ -775,7 +835,7 @@ const Encode = () => {
     if (succeeded > 0) {
       notify.success(t(successKey, { count: succeeded }))
     }
-    await refresh()
+    await runRefresh()
   }
 
   const resumeAllPaused = () =>
@@ -808,7 +868,7 @@ const Encode = () => {
           }
           return next
         })
-        refresh()
+        void runRefresh()
       },
       () => notify.error(t("manage.encode_admin.delete_failed")),
     )
@@ -822,7 +882,7 @@ const Encode = () => {
         notify.success(
           t("manage.encode_admin.cleared", { count: data?.deleted ?? 0 }),
         )
-        refresh()
+        void runRefresh()
       },
       () => notify.error(t("manage.encode_admin.delete_failed")),
     )
@@ -1129,7 +1189,7 @@ const Encode = () => {
         onSort={onSort}
         onToggleSelected={toggleSelected}
         onToggleExpanded={toggleExpanded}
-        onRefresh={() => void refresh()}
+        onRefresh={() => void runRefresh()}
         refreshLoading={() => !!loading()}
         onDeleteSelected={(ids) => void deleteJobs(ids)}
         deleteSelectedLoading={() => !!deleteLoading()}
