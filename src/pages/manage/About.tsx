@@ -255,9 +255,10 @@ Copy-Item .\\encode-worker.exe C:\\OpenList\\`}</CodeBlock>
           <Text fontSize="$sm" fontWeight="bold">
             Linux
           </Text>
-          <CodeBlock>{`sudo mkdir -p /data/encode-temp /opt/openlist/fonts
-sudo chown -R openlist:openlist /data/encode-temp /opt/openlist/fonts
-# salin font hardsub, mis. Puritan-Bold.ttf ke /opt/openlist/fonts`}</CodeBlock>
+          <CodeBlock>{`sudo mkdir -p /data/encode-temp
+sudo chown -R openlist:openlist /data/encode-temp
+# font hardsub default (Puritan) sudah dibundel di dalam server.
+# folder fonts hanya perlu untuk font tambahan (set encode_font_library_path).`}</CodeBlock>
           <Text fontSize="$sm" fontWeight="bold">
             Windows
           </Text>
@@ -270,9 +271,10 @@ New-Item -ItemType Directory -Force C:\\OpenList\\fonts | Out-Null`}</CodeBlock>
                 <b>bukan</b> folder input.
               </>,
               <>
-                Letakkan font hardsub di folder <Code>fonts</Code> (
-                <Code>/opt/openlist/fonts</Code> atau{" "}
-                <Code>C:\OpenList\fonts</Code>).
+                Font hardsub default <Code>Puritan</Code> sudah dibundel di
+                dalam server, jadi tidak wajib disalin manual. Folder{" "}
+                <Code>fonts</Code> hanya diperlukan untuk font tambahan (
+                <Code>encode_font_library_path</Code>).
               </>,
             ]}
           />

@@ -248,6 +248,12 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
   overview) tetap admin-only. Implementasi:
   `src/pages/manage/tasks/Encode.tsx`.
 
+- **Panduan font di About diperbarui** — font hardsub default (Puritan) kini
+  dibundel di dalam binary server, sehingga langkah "salin font ke folder
+  fonts" sudah tidak wajib; folder fonts hanya diperlukan untuk font
+  tambahan (set `encode_font_library_path`). Implementasi:
+  `src/pages/manage/About.tsx`.
+
 ### Added
 
 - **Menu Roles (Role Manager)** — halaman manage baru khusus admin di
