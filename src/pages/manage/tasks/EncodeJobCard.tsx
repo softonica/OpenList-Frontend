@@ -256,7 +256,17 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
     if (profile?.video_codec) {
       result.push(profile.video_codec.toUpperCase())
     }
-    if (isFiniteNumber(profile?.crf)) {
+    if (props.job.resolved_encoder) {
+      result.push(
+        props.job.encoder_fallback
+          ? `${props.job.resolved_encoder} (fallback)`
+          : props.job.resolved_encoder,
+      )
+    }
+    const gpuEncoder = props.job.resolved_encoder?.includes("nvenc") ?? false
+    if (gpuEncoder && isFiniteNumber(profile?.gpu_cq)) {
+      result.push(`CQ ${profile.gpu_cq}`)
+    } else if (isFiniteNumber(profile?.crf)) {
       result.push(`CRF ${profile.crf}`)
     }
     const containerAudio = [profile?.container, profile?.audio_codec]

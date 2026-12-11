@@ -15,6 +15,7 @@ import { createSignal, For, onCleanup, Show } from "solid-js"
 import { FolderPicker, SelectWrapper } from "~/components"
 import { useManageTitle, useRouter, useT } from "~/hooks"
 import { Resp } from "~/types"
+import type { EncodeCapabilities } from "~/types/encode"
 import type {
   EncodeWatcherItem,
   EncodeWatcherStatus,
@@ -53,6 +54,8 @@ interface FileResult {
 
 interface EncodeProfile {
   video_codec: string
+  video_encoder: "auto" | "nvenc" | "cpu"
+  gpu_cq: number
   crf: number
   preset: string
   audio_mode: string
@@ -116,6 +119,12 @@ const EncodeBatch = () => {
   const [results, setResults] = createSignal<Record<string, FileResult>>({})
 
   const [codec, setCodec] = createSignal("hevc")
+  const [videoEncoder, setVideoEncoder] = createSignal<
+    "auto" | "nvenc" | "cpu"
+  >("auto")
+  const [gpuCq, setGpuCq] = createSignal(30)
+  const [capabilities, setCapabilities] =
+    createSignal<EncodeCapabilities | null>(null)
   const [crf, setCrf] = createSignal(24)
   const [preset, setPreset] = createSignal("medium")
   const [audioMode, setAudioMode] = createSignal("single")
@@ -216,6 +225,8 @@ const EncodeBatch = () => {
 
   const buildProfile = (): EncodeProfile => ({
     video_codec: codec(),
+    video_encoder: videoEncoder(),
+    gpu_cq: gpuCq(),
     crf: crf(),
     preset: preset(),
     audio_mode: audioMode(),
@@ -289,6 +300,71 @@ const EncodeBatch = () => {
     await flushPending()
   }
 
+  const loadCapabilities = async () => {
+    const resp = (await r.get(
+      "/fs/encode/capabilities",
+    )) as unknown as Resp<EncodeCapabilities>
+    if (resp.code === 200 && resp.data) {
+      setCapabilities(resp.data)
+    }
+  }
+
+  const codecOptions = () => {
+    const base = [
+      { value: "hevc", label: "HEVC (H.265)" },
+      { value: "h264", label: "H.264" },
+    ]
+    const caps = capabilities()
+    if (!caps) return base
+    const options = base.filter((option) =>
+      caps.allowed_video_codecs.includes(option.value),
+    )
+    const hasAV1 =
+      caps.allowed_video_codecs.includes("av1") &&
+      (caps.available_encoders.includes("libsvtav1") ||
+        caps.available_encoders.includes("av1_nvenc"))
+    if (hasAV1) options.push({ value: "av1", label: "AV1" })
+    return options.length > 0 ? options : base
+  }
+
+  const gpuAvailable = () =>
+    codec() === "av1" && (capabilities()?.av1_nvenc.available ?? false)
+
+  const encoderOptions = () => {
+    const options = [
+      { value: "auto", label: t("manage.encode_batch.encoder_auto") },
+      { value: "cpu", label: t("manage.encode_batch.encoder_cpu") },
+    ]
+    if (gpuAvailable() && capabilities()?.allowed_encoders.includes("nvenc")) {
+      options.push({
+        value: "nvenc",
+        label: t("manage.encode_batch.gpu_nvenc"),
+      })
+    }
+    return options
+  }
+
+  const usesGpuNow = () => {
+    if (codec() !== "av1") return false
+    if (videoEncoder() === "cpu") return false
+    return gpuAvailable()
+  }
+
+  const resolvedEncoderName = () => {
+    if (codec() === "av1") return usesGpuNow() ? "av1_nvenc" : "libsvtav1"
+    return codec() === "hevc" ? "libx265" : "libx264"
+  }
+
+  const presetHint = () =>
+    capabilities()?.preset_map?.[resolvedEncoderName()]?.[preset()]
+
+  const changeCodec = (value: string) => {
+    setCodec(value)
+    if (value !== "av1" && videoEncoder() === "nvenc") {
+      setVideoEncoder("auto")
+    }
+  }
+
   const applyWatcherStatus = (status: EncodeWatcherStatus) => {
     setWatcherStatus(status)
     setAutoEnabled(status.auto_enabled)
@@ -299,6 +375,8 @@ const EncodeBatch = () => {
     const profile = status.profile
     if (profile) {
       if (profile.video_codec) setCodec(profile.video_codec)
+      if (profile.video_encoder) setVideoEncoder(profile.video_encoder)
+      if (typeof profile.gpu_cq === "number") setGpuCq(profile.gpu_cq)
       if (typeof profile.crf === "number") setCrf(profile.crf)
       if (profile.preset) setPreset(profile.preset)
       if (profile.audio_mode) setAudioMode(profile.audio_mode)
@@ -496,6 +574,7 @@ const EncodeBatch = () => {
     document.addEventListener("visibilitychange", visibilityHandler)
   }
 
+  void loadCapabilities()
   void loadWatcher()
   void runTick()
 
@@ -914,31 +993,44 @@ const EncodeBatch = () => {
               </FormLabel>
               <SelectWrapper
                 value={codec()}
-                onChange={setCodec}
-                options={[
-                  { value: "hevc", label: "HEVC (H.265)" },
-                  { value: "h264", label: "H.264" },
-                ]}
+                onChange={changeCodec}
+                options={codecOptions()}
+              />
+            </FormControl>
+
+            <FormControl w="10rem">
+              <FormLabel for="encode-batch-encoder">
+                {t("manage.encode_batch.video_encoder")}
+              </FormLabel>
+              <SelectWrapper
+                value={videoEncoder()}
+                onChange={setVideoEncoder}
+                options={encoderOptions()}
               />
             </FormControl>
 
             <FormControl w="8rem">
               <FormLabel for="encode-batch-crf">
-                {t("manage.encode_batch.crf")}
+                {usesGpuNow()
+                  ? t("manage.encode_batch.gpu_cq")
+                  : t("manage.encode_batch.crf")}
               </FormLabel>
               <Input
                 id="encode-batch-crf"
                 type="number"
                 min="0"
                 max="51"
-                value={crf()}
+                value={usesGpuNow() ? gpuCq() : crf()}
                 onInput={(e) => {
                   const value = Number(e.currentTarget.value)
-                  setCrf(
-                    Number.isFinite(value)
-                      ? Math.max(0, Math.min(51, Math.round(value)))
-                      : 0,
-                  )
+                  const clamped = Number.isFinite(value)
+                    ? Math.max(0, Math.min(51, Math.round(value)))
+                    : 0
+                  if (usesGpuNow()) {
+                    setGpuCq(clamped)
+                  } else {
+                    setCrf(clamped)
+                  }
                 }}
               />
             </FormControl>
@@ -956,6 +1048,14 @@ const EncodeBatch = () => {
                   { value: "slow", label: "slow" },
                 ]}
               />
+              <Show when={presetHint() !== undefined}>
+                <Text fontSize="$xs" color="$neutral11">
+                  {t("manage.encode_batch.preset_hint", {
+                    preset: preset(),
+                    resolved: String(presetHint()),
+                  })}
+                </Text>
+              </Show>
             </FormControl>
 
             <FormControl w="10rem">
@@ -996,6 +1096,13 @@ const EncodeBatch = () => {
               {t("manage.encode_batch.delete_source")}
             </Checkbox>
           </HStack>
+          <Show when={codec() === "av1" && !gpuAvailable()}>
+            <Text fontSize="$xs" color="$warning11">
+              {t("manage.encode_batch.gpu_unavailable_hint", {
+                reason: capabilities()?.av1_nvenc.reason ?? "",
+              })}
+            </Text>
+          </Show>
         </VStack>
       </VStack>
     </VStack>

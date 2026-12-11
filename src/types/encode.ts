@@ -10,6 +10,8 @@ export type EncodeStatus =
 
 export interface EncodeProfile {
   video_codec?: string
+  video_encoder?: "auto" | "nvenc" | "cpu"
+  gpu_cq?: number
   crf?: number
   preset?: string
   container?: string
@@ -22,11 +24,27 @@ export interface EncodeProfile {
   overwrite?: boolean
 }
 
+export interface EncodeCapabilityInfo {
+  available: boolean
+  reason?: string
+  detected_at?: string
+}
+
+export interface EncodeCapabilities {
+  av1_nvenc: EncodeCapabilityInfo
+  available_encoders: string[]
+  allowed_video_codecs: string[]
+  allowed_encoders: string[]
+  preset_map: Record<string, Record<string, string | number>>
+}
+
 export interface EncodeJob {
   id: string
   status: EncodeStatus
   source_path: string
   progress: number
+  resolved_encoder?: string
+  encoder_fallback?: boolean
   eta: number
   created_at: string
   owner_id?: string

@@ -1,5 +1,7 @@
 export interface EncodeWatcherProfile {
   video_codec?: string
+  video_encoder?: "auto" | "nvenc" | "cpu"
+  gpu_cq?: number
   crf?: number
   preset?: string
   tune?: string

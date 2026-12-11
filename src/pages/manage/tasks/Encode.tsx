@@ -427,6 +427,8 @@ const Encode = () => {
   const [sortReverse, setSortReverse] = createSignal(false)
   const [activePage, setActivePage] = createSignal(1)
   const [bulkLoading, setBulkLoading] = createSignal(false)
+  // One warning per job when the server had to fall back from NVENC to CPU.
+  const fallbackWarned = new Set<string>()
 
   let resetActivePaginator: (() => void) | undefined
   const resetActivePage = () => {
@@ -467,6 +469,20 @@ const Encode = () => {
           next[job.id] = job
         }
         setJobs(reconcile(next))
+        for (const job of incoming) {
+          if (
+            job.encoder_fallback &&
+            job.profile?.video_encoder !== "cpu" &&
+            !fallbackWarned.has(job.id)
+          ) {
+            fallbackWarned.add(job.id)
+            notify.warning(
+              t("manage.encode_admin.encoder_fallback_warning", {
+                name: job.dst_name || job.source_path,
+              }),
+            )
+          }
+        }
         const active = incoming.filter((job) => isActive(job.status))
         setOrder((prev) => orderJobIds(prev, active, activeSort()))
         setSelected((prev) => new Set([...prev].filter((id) => ids.has(id))))
