@@ -73,6 +73,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Changed
 
+- **Menu Encode Batch pindah ke menu utama + menu encode disembunyikan saat fitur nonaktif** — item **Encode Batch** kini tampil sebagai menu utama tepat setelah grup **Tasks** (route tetap `/@manage/tasks/encode-batch`), dan baik **Encode Batch** maupun **Encode Jobs** disembunyikan bila `encode_enabled` bernilai `false`. `SideMenuItemProps` mendapat predikat opsional `when?: () => boolean` yang dievaluasi di `SideMenu`. Implementasi: `src/pages/manage/sidemenu_items.tsx`, `src/pages/manage/SideMenu.tsx`.
+
 - **Rekonsiliasi store dan guard bulk pause job encode** — daftar job encode
   direkonsiliasi per `id` (mempertahankan urutan dan state kartu), paginasi
   dipertahankan saat refresh, dan bulk pause hanya mengirim job yang benar-benar

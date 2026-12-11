@@ -21,10 +21,13 @@ export interface SideMenuItemProps {
   refresh?: true
   /** Restrict this item to specific backends (e.g. ["go"] or ["ts-worker"]). */
   backend?: BackendKind[]
+  /** Optional runtime visibility predicate, e.g. gated on a feature setting. */
+  when?: () => boolean
 }
 
 const SideMenuItem = (props: SideMenuItemProps) => {
   const ifShow = createMemo(() => {
+    if (props.when && !props.when()) return false
     if (props.backend && !props.backend.includes(getBackendKind())) return false
     if (!UserMethods.is_admin(me())) {
       if (props.role === undefined) return false

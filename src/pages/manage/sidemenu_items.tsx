@@ -25,6 +25,7 @@ import { OcWorkflow2 } from "solid-icons/oc"
 import { IoCopy, IoMove, IoHome, IoMagnetOutline } from "solid-icons/io"
 import { Component, lazy } from "solid-js"
 import { Group, UserRole } from "~/types"
+import { getSettingBool } from "~/store"
 import {
   FaSolidBook,
   FaSolidDatabase,
@@ -148,17 +149,11 @@ export const side_menu_items: SideMenuItem[] = [
         component: lazy(() => import("./tasks/offline_download")),
       },
       {
-        title: "manage.sidemenu.encode_batch",
-        icon: IoCopy,
-        to: "/@manage/tasks/encode-batch",
-        role: UserRole.GENERAL,
-        component: lazy(() => import("./tasks/EncodeBatch")),
-      },
-      {
         title: "manage.sidemenu.encode_jobs",
         icon: BsHddStack,
         to: "/@manage/tasks/encode",
         role: UserRole.GENERAL,
+        when: () => getSettingBool("encode_enabled"),
         component: lazy(() => import("./tasks/Encode")),
       },
       // {
@@ -209,6 +204,15 @@ export const side_menu_items: SideMenuItem[] = [
         component: lazy(() => import("./tasks/Seed")),
       },
     ],
+  },
+  {
+    title: "manage.sidemenu.encode_batch",
+    icon: IoCopy,
+    to: "/@manage/tasks/encode-batch",
+    role: UserRole.GENERAL,
+    backend: ["go"],
+    when: () => getSettingBool("encode_enabled"),
+    component: lazy(() => import("./tasks/EncodeBatch")),
   },
   {
     title: "manage.sidemenu.users",
