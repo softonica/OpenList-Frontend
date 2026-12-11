@@ -110,6 +110,8 @@
   "encode_default_subtitle_charenc-tips": "Character encoding for subtitles, or auto to detect.",
   "encode_default_font": "Default subtitle font",
   "encode_default_font-tips": "Font used for hardcoded subtitles.",
+  "encode_default_font_size": "Default subtitle font size",
+  "encode_default_font_size-tips": "Hardsub font size in pixels at 1080p (16-96); 0 uses the built-in default of 72. Values outside the range are clamped.",
   "encode_font_library_path": "Font library path",
   "encode_font_library_path-tips": "Directory containing subtitle fonts.",
   "encode_allowed_video_codecs": "Allowed video codecs",
