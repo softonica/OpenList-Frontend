@@ -472,6 +472,7 @@ const Encode = () => {
         for (const job of incoming) {
           if (
             job.encoder_fallback &&
+            isActive(job.status) &&
             job.profile?.video_encoder !== "cpu" &&
             !fallbackWarned.has(job.id)
           ) {

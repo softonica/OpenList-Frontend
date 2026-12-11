@@ -35,6 +35,7 @@ export interface EncodeCapabilities {
   available_encoders: string[]
   allowed_video_codecs: string[]
   allowed_encoders: string[]
+  gpu_cq?: number
   preset_map: Record<string, Record<string, string | number>>
 }
 

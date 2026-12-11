@@ -306,6 +306,9 @@ const EncodeBatch = () => {
     )) as unknown as Resp<EncodeCapabilities>
     if (resp.code === 200 && resp.data) {
       setCapabilities(resp.data)
+      if (typeof resp.data.gpu_cq === "number" && resp.data.gpu_cq > 0) {
+        setGpuCq(resp.data.gpu_cq)
+      }
     }
   }
 
