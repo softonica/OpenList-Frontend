@@ -20,6 +20,7 @@ import {
   onCleanup,
   onMount,
   Show,
+  untrack,
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { FolderPicker, MediaFilePicker, SelectWrapper } from "~/components"
@@ -202,8 +203,6 @@ interface NumericInputProps {
   id: string
   value: number | null
   onValue: (value: number | null) => void
-  min?: string
-  step?: string
   // When set, an empty field is considered in sync with this value (used by
   // the subtitle delay, where empty means 0) so clearing the field does not
   // immediately rewrite it to "0" under the caret.
@@ -212,17 +211,22 @@ interface NumericInputProps {
 
 // Numeric input that keeps the user's in-progress text locally and only
 // commits parseable values, so intermediate states like "1.", "-", or ""
-// stay editable instead of being rewritten by the controlled value.
+// stay editable instead of being rewritten by the controlled value. Rendered
+// as a text input with a decimal keyboard so "-" and trailing "." remain
+// typeable (type="number" would sanitize them away). External value changes
+// (e.g. common trim apply/clear) sync into the text only while the field is
+// not focused; on blur the text is committed and normalized.
 const NumericInput = (props: NumericInputProps) => {
   const [text, setText] = createSignal(
-    props.value === null ? "" : String(props.value),
+    untrack(() => (props.value === null ? "" : String(props.value))),
   )
+  const [focused, setFocused] = createSignal(false)
   createEffect(
     on(
       () => props.value,
       (value) => {
+        if (focused()) return
         const parsed = parseNumericText(text())
-        if (parsed.kind === "invalid") return
         if (parsed.kind === "number" && parsed.value === value) return
         if (
           parsed.kind === "empty" &&
@@ -234,13 +238,26 @@ const NumericInput = (props: NumericInputProps) => {
       },
     ),
   )
+  const canonicalText = (value: number | null) =>
+    value === null
+      ? props.emptyAsValue !== undefined
+        ? String(props.emptyAsValue)
+        : ""
+      : String(value)
   return (
     <Input
       id={props.id}
-      type="number"
-      min={props.min}
-      step={props.step}
+      type="text"
+      inputMode="decimal"
       value={text()}
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => {
+        setFocused(false)
+        const parsed = parseNumericText(e.currentTarget.value)
+        if (parsed.kind === "number") props.onValue(parsed.value)
+        else if (parsed.kind === "empty") props.onValue(null)
+        setText(canonicalText(untrack(() => props.value)))
+      }}
       onInput={(e) => {
         const raw = e.currentTarget.value
         setText(raw)
@@ -951,23 +968,34 @@ const Muxer = () => {
     return "neutral"
   }
 
-  const streamSelect = (
-    draft: VideoDraft | AudioDraft | SubtitleDraft,
-    kind: TrackKind,
-    onPick: (streamIndex: number) => void,
-  ) => {
-    const streams = draft.probe ? matchingStreams(draft.probe, kind) : []
+  // Row sub-editors are real components rendered as static JSX
+  // (`<TrimFields ... />`), never helper function calls inside reactive
+  // child expressions. A helper call returns brand-new JSX whenever the
+  // enclosing insert effect re-runs (e.g. NumericInput reading props.value
+  // during creation subscribed it to the trim fields), which disposed the
+  // old subtree — focused input included — on every keystroke. Component
+  // instances are created once per stable store row and update in place
+  // through their reactive props.
+  type AnyDraft = VideoDraft | AudioDraft | SubtitleDraft
+
+  const StreamSelect = (props: {
+    draft: AnyDraft
+    kind: TrackKind
+    onPick: (streamIndex: number) => void
+  }) => {
+    const streams = () =>
+      props.draft.probe ? matchingStreams(props.draft.probe, props.kind) : []
     return (
-      <Show when={streams.length > 1}>
+      <Show when={streams().length > 1}>
         <FormControl w="16rem">
-          <FormLabel for={`muxer-${draft.id}-stream`}>
+          <FormLabel for={`muxer-${props.draft.id}-stream`}>
             {t("manage.muxer.manual.stream_label")}
           </FormLabel>
           <SelectWrapper
             ariaLabel={t("manage.muxer.manual.stream_label")}
-            value={draft.streamIndex}
-            onChange={onPick}
-            options={streams.map((stream) => ({
+            value={props.draft.streamIndex}
+            onChange={props.onPick}
+            options={streams().map((stream) => ({
               value: stream.index,
               label: streamOptionLabel(stream),
             }))}
@@ -977,93 +1005,92 @@ const Muxer = () => {
     )
   }
 
-  const draftStatus = (draft: VideoDraft | AudioDraft | SubtitleDraft) => (
+  const DraftStatus = (props: { draft: AnyDraft }) => (
     <>
-      <Show when={draft.loading}>
+      <Show when={props.draft.loading}>
         <Text fontSize="$sm" color="$neutral11">
           {t("manage.muxer.manual.probing")}
         </Text>
       </Show>
-      <Show when={draft.error}>
+      <Show when={props.draft.error}>
         <Text fontSize="$sm" color="$danger11" role="alert">
-          {draft.error}
+          {props.draft.error}
         </Text>
       </Show>
     </>
   )
 
-  const trimInputs = (
-    draft: VideoDraft | AudioDraft | SubtitleDraft,
+  const TrimFields = (props: {
+    draft: AnyDraft
     onPatch: (patch: {
       trimStartSec?: number | null
       trimEndSec?: number | null
-    }) => void,
-  ) => (
+    }) => void
+  }) => (
     <HStack spacing="$3" flexWrap="wrap" alignItems="flex-end">
       <FormControl w="9rem">
-        <FormLabel for={`muxer-${draft.id}-trim-start`}>
+        <FormLabel for={`muxer-${props.draft.id}-trim-start`}>
           {t("manage.muxer.trim_start")}
         </FormLabel>
         <NumericInput
-          id={`muxer-${draft.id}-trim-start`}
-          min="0"
-          step="0.1"
-          value={draft.trimStartSec}
-          onValue={(value) => onPatch({ trimStartSec: value })}
+          id={`muxer-${props.draft.id}-trim-start`}
+          value={props.draft.trimStartSec}
+          onValue={(value) => props.onPatch({ trimStartSec: value })}
         />
       </FormControl>
       <FormControl w="9rem">
-        <FormLabel for={`muxer-${draft.id}-trim-end`}>
+        <FormLabel for={`muxer-${props.draft.id}-trim-end`}>
           {t("manage.muxer.trim_end")}
         </FormLabel>
         <NumericInput
-          id={`muxer-${draft.id}-trim-end`}
-          min="0"
-          step="0.1"
-          value={draft.trimEndSec}
-          onValue={(value) => onPatch({ trimEndSec: value })}
+          id={`muxer-${props.draft.id}-trim-end`}
+          value={props.draft.trimEndSec}
+          onValue={(value) => props.onPatch({ trimEndSec: value })}
         />
       </FormControl>
     </HStack>
   )
 
-  const metadataInputs = (
-    draft: VideoDraft | AudioDraft | SubtitleDraft,
-    onPatch: (patch: { language?: string; title?: string }) => void,
-  ) => (
+  const MetadataFields = (props: {
+    draft: AnyDraft
+    onPatch: (patch: { language?: string; title?: string }) => void
+  }) => (
     <HStack spacing="$3" flexWrap="wrap" alignItems="flex-end">
       <FormControl w="9rem">
-        <FormLabel for={`muxer-${draft.id}-language`}>
+        <FormLabel for={`muxer-${props.draft.id}-language`}>
           {t("manage.muxer.language")}
         </FormLabel>
         <Input
-          id={`muxer-${draft.id}-language`}
-          value={draft.language}
-          onInput={(e) => onPatch({ language: e.currentTarget.value })}
+          id={`muxer-${props.draft.id}-language`}
+          value={props.draft.language}
+          onInput={(e) => props.onPatch({ language: e.currentTarget.value })}
         />
       </FormControl>
       <FormControl w="14rem">
-        <FormLabel for={`muxer-${draft.id}-title`}>
+        <FormLabel for={`muxer-${props.draft.id}-title`}>
           {t("manage.muxer.metadata_title")}
         </FormLabel>
         <Input
-          id={`muxer-${draft.id}-title`}
-          value={draft.title}
-          onInput={(e) => onPatch({ title: e.currentTarget.value })}
+          id={`muxer-${props.draft.id}-title`}
+          value={props.draft.title}
+          onInput={(e) => props.onPatch({ title: e.currentTarget.value })}
         />
       </FormControl>
     </HStack>
   )
 
-  const moveButtons = (onMove: (dir: -1 | 1) => void, disabled: boolean) => (
+  const MoveButtons = (props: {
+    onMove: (dir: -1 | 1) => void
+    disabled: boolean
+  }) => (
     <HStack spacing="$1">
       <Button
         size="xs"
         variant="outline"
         colorScheme="neutral"
         aria-label={t("manage.muxer.manual.move_up")}
-        disabled={disabled}
-        onClick={() => onMove(-1)}
+        disabled={props.disabled}
+        onClick={() => props.onMove(-1)}
       >
         ↑
       </Button>
@@ -1072,8 +1099,8 @@ const Muxer = () => {
         variant="outline"
         colorScheme="neutral"
         aria-label={t("manage.muxer.manual.move_down")}
-        disabled={disabled}
-        onClick={() => onMove(1)}
+        disabled={props.disabled}
+        onClick={() => props.onMove(1)}
       >
         ↓
       </Button>
@@ -1228,10 +1255,12 @@ const Muxer = () => {
                       >
                         {draft().sourcePath}
                       </Text>
-                      {draftStatus(draft())}
-                      {streamSelect(draft(), "video", (streamIndex) =>
-                        patchVideo({ streamIndex }),
-                      )}
+                      <DraftStatus draft={draft()} />
+                      <StreamSelect
+                        draft={draft()}
+                        kind="video"
+                        onPick={(streamIndex) => patchVideo({ streamIndex })}
+                      />
                       <HStack
                         spacing="$3"
                         flexWrap="wrap"
@@ -1292,8 +1321,14 @@ const Muxer = () => {
                           </FormControl>
                         </Show>
                       </HStack>
-                      {trimInputs(draft(), (patch) => patchVideo(patch))}
-                      {metadataInputs(draft(), (patch) => patchVideo(patch))}
+                      <TrimFields
+                        draft={draft()}
+                        onPatch={(patch) => patchVideo(patch)}
+                      />
+                      <MetadataFields
+                        draft={draft()}
+                        onPatch={(patch) => patchVideo(patch)}
+                      />
                     </VStack>
                   )}
                 </Show>
@@ -1343,10 +1378,10 @@ const Muxer = () => {
                               >
                                 {draft.sourcePath}
                               </Text>
-                              {moveButtons(
-                                (dir) => moveAudio(draft.id, dir),
-                                audios().length < 2,
-                              )}
+                              <MoveButtons
+                                onMove={(dir) => moveAudio(draft.id, dir)}
+                                disabled={audios().length < 2}
+                              />
                               <Button
                                 size="xs"
                                 colorScheme="danger"
@@ -1359,10 +1394,14 @@ const Muxer = () => {
                                 {t("manage.muxer.manual.remove_track")}
                               </Button>
                             </HStack>
-                            {draftStatus(draft)}
-                            {streamSelect(draft, "audio", (streamIndex) =>
-                              patchAudio(draft.id, { streamIndex }),
-                            )}
+                            <DraftStatus draft={draft} />
+                            <StreamSelect
+                              draft={draft}
+                              kind="audio"
+                              onPick={(streamIndex) =>
+                                patchAudio(draft.id, { streamIndex })
+                              }
+                            />
                             <HStack
                               spacing="$3"
                               flexWrap="wrap"
@@ -1436,12 +1475,14 @@ const Muxer = () => {
                                 </FormControl>
                               </Show>
                             </HStack>
-                            {trimInputs(draft, (patch) =>
-                              patchAudio(draft.id, patch),
-                            )}
-                            {metadataInputs(draft, (patch) =>
-                              patchAudio(draft.id, patch),
-                            )}
+                            <TrimFields
+                              draft={draft}
+                              onPatch={(patch) => patchAudio(draft.id, patch)}
+                            />
+                            <MetadataFields
+                              draft={draft}
+                              onPatch={(patch) => patchAudio(draft.id, patch)}
+                            />
                             <Checkbox
                               checked={draft.isDefault}
                               onChange={(e) =>
@@ -1507,10 +1548,10 @@ const Muxer = () => {
                               >
                                 {draft.sourcePath}
                               </Text>
-                              {moveButtons(
-                                (dir) => moveSubtitle(draft.id, dir),
-                                subtitles().length < 2,
-                              )}
+                              <MoveButtons
+                                onMove={(dir) => moveSubtitle(draft.id, dir)}
+                                disabled={subtitles().length < 2}
+                              />
                               <Button
                                 size="xs"
                                 colorScheme="danger"
@@ -1523,20 +1564,26 @@ const Muxer = () => {
                                 {t("manage.muxer.manual.remove_track")}
                               </Button>
                             </HStack>
-                            {draftStatus(draft)}
-                            {streamSelect(draft, "subtitle", (streamIndex) =>
-                              patchSubtitle(draft.id, { streamIndex }),
-                            )}
-                            {trimInputs(draft, (patch) =>
-                              patchSubtitle(draft.id, patch),
-                            )}
+                            <DraftStatus draft={draft} />
+                            <StreamSelect
+                              draft={draft}
+                              kind="subtitle"
+                              onPick={(streamIndex) =>
+                                patchSubtitle(draft.id, { streamIndex })
+                              }
+                            />
+                            <TrimFields
+                              draft={draft}
+                              onPatch={(patch) =>
+                                patchSubtitle(draft.id, patch)
+                              }
+                            />
                             <FormControl w="10rem">
                               <FormLabel for={`muxer-${draft.id}-delay`}>
                                 {t("manage.muxer.delay_ms")}
                               </FormLabel>
                               <NumericInput
                                 id={`muxer-${draft.id}-delay`}
-                                step="1"
                                 emptyAsValue={0}
                                 value={draft.delayMs}
                                 onValue={(value) =>
@@ -1546,9 +1593,12 @@ const Muxer = () => {
                                 }
                               />
                             </FormControl>
-                            {metadataInputs(draft, (patch) =>
-                              patchSubtitle(draft.id, patch),
-                            )}
+                            <MetadataFields
+                              draft={draft}
+                              onPatch={(patch) =>
+                                patchSubtitle(draft.id, patch)
+                              }
+                            />
                             <HStack spacing="$3" flexWrap="wrap">
                               <Checkbox
                                 checked={draft.isDefault}
