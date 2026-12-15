@@ -1,0 +1,2260 @@
+import {
+  Badge,
+  Box,
+  Button,
+  Checkbox,
+  FormControl,
+  FormLabel,
+  Heading,
+  HStack,
+  Input,
+  Text,
+  VStack,
+} from "@hope-ui/solid"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
+import { FolderPicker, MediaFilePicker, SelectWrapper } from "~/components"
+import { useManageTitle, useRouter, useT } from "~/hooks"
+import type {
+  MediaBatchJobResult,
+  MediaBatchMuxRequest,
+  MediaBatchSubmitData,
+  MediaBatchValidateResponse,
+  MediaCapabilities,
+  MediaManualMuxRequest,
+  MediaManualValidationResponse,
+  MediaProbeResponse,
+  MediaScanResponse,
+  MediaStreamInfo,
+  MediaSubmitResponse,
+} from "~/types/media"
+import { getFileSize, notify, standardizePath } from "~/utils"
+import { formatClock } from "~/utils/mediaFormat"
+import {
+  getMediaCapabilities,
+  probeMedia,
+  scanMuxFolder,
+  submitBatchMux,
+  submitManualMux,
+  validateBatchMux,
+  validateManualMux,
+} from "~/utils/request_media"
+import MediaTrackTimeline, {
+  type MediaTimelineTrack,
+} from "./MediaTrackTimeline"
+
+type TrackKind = "video" | "audio" | "subtitle"
+
+interface VideoDraft {
+  id: string
+  sourcePath: string
+  streamIndex: number
+  probe?: MediaProbeResponse
+  loading: boolean
+  error?: string
+  trimStartSec: number | null
+  trimEndSec: number | null
+  mode: "copy" | "reencode"
+  quality: "high" | "balanced" | "small"
+  language: string
+  title: string
+}
+
+interface AudioDraft {
+  id: string
+  sourcePath: string
+  streamIndex: number
+  probe?: MediaProbeResponse
+  loading: boolean
+  error?: string
+  trimStartSec: number | null
+  trimEndSec: number | null
+  mode: "copy" | "reencode"
+  codec: "aac" | "vorbis"
+  bitrateKbps: number
+  language: string
+  title: string
+  isDefault: boolean
+}
+
+interface SubtitleDraft {
+  id: string
+  sourcePath: string
+  streamIndex: number
+  probe?: MediaProbeResponse
+  loading: boolean
+  error?: string
+  trimStartSec: number | null
+  trimEndSec: number | null
+  delayMs: number
+  language: string
+  title: string
+  isDefault: boolean
+  forced: boolean
+}
+
+interface MediaErrorData {
+  error_code?: string
+  details?: unknown
+}
+
+const getErrorData = (data: unknown): MediaErrorData | undefined => {
+  if (data && typeof data === "object") {
+    return data as MediaErrorData
+  }
+  return undefined
+}
+
+const detailsToString = (details: unknown): string => {
+  if (typeof details === "string") return details
+  try {
+    const text = JSON.stringify(details)
+    return text ? text.slice(0, 800) : ""
+  } catch {
+    return ""
+  }
+}
+
+const formatRespError = (
+  resp: { code: number; message: string; data: unknown },
+  includeDetails = true,
+): string => {
+  const parts: string[] = []
+  if (resp.message) parts.push(resp.message)
+  const errorData = getErrorData(resp.data)
+  if (errorData?.error_code) parts.push(errorData.error_code)
+  if (includeDetails && errorData?.details !== undefined) {
+    const detailText = detailsToString(errorData.details)
+    if (detailText) parts.push(detailText)
+  }
+  return parts.join(" · ")
+}
+
+const baseDisplayName = (path: string): string => {
+  const parts = path.split("/").filter(Boolean)
+  return parts[parts.length - 1] || path
+}
+
+const stemOfPath = (path: string): string => {
+  const name = baseDisplayName(path)
+  const dot = name.lastIndexOf(".")
+  return dot > 0 ? name.slice(0, dot) : name
+}
+
+const matchingStreams = (
+  probe: MediaProbeResponse,
+  kind: TrackKind,
+): MediaStreamInfo[] => {
+  const streams = probe.streams ?? []
+  switch (kind) {
+    case "video":
+      return streams.filter(
+        (stream) => stream.kind === "video" && !stream.attached_pic,
+      )
+    case "audio":
+      return streams.filter((stream) => stream.kind === "audio")
+    case "subtitle":
+      return streams.filter(
+        (stream) => stream.kind === "subtitle" && stream.extractable,
+      )
+  }
+}
+
+const streamOptionLabel = (stream: MediaStreamInfo): string => {
+  const parts = [`#${stream.index}`, stream.codec]
+  if (stream.codec_long) parts.push(stream.codec_long)
+  if (stream.language) parts.push(stream.language)
+  if (stream.duration_sec !== undefined) {
+    parts.push(formatClock(stream.duration_sec))
+  }
+  return parts.join(" · ")
+}
+
+const parseNullableNumber = (raw: string): number | null => {
+  const value = raw.trim()
+  if (!value) return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+const parseNumberOr = (raw: string, fallback: number): number => {
+  const value = raw.trim()
+  if (!value) return fallback
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+const moveInList = <T extends { id: string }>(
+  list: T[],
+  id: string,
+  dir: -1 | 1,
+): T[] => {
+  const index = list.findIndex((item) => item.id === id)
+  const target = index + dir
+  if (index < 0 || target < 0 || target >= list.length) return list
+  const next = [...list]
+  const [moved] = next.splice(index, 1)
+  next.splice(target, 0, moved)
+  return next
+}
+
+const Muxer = () => {
+  const t = useT()
+  useManageTitle("manage.sidemenu.muxer")
+  const { to } = useRouter()
+
+  const [capabilities, setCapabilities] =
+    createSignal<MediaCapabilities | null>(null)
+  const [capsLoadError, setCapsLoadError] = createSignal<string>()
+  const capOk = () =>
+    capabilities()?.enabled === true && capabilities()?.available === true
+
+  const [tab, setTab] = createSignal<"manual" | "batch">("manual")
+
+  // --- Manual state ---
+  const [videoDraft, setVideoDraft] = createSignal<VideoDraft | null>(null)
+  const [audios, setAudios] = createSignal<AudioDraft[]>([])
+  const [subtitles, setSubtitles] = createSignal<SubtitleDraft[]>([])
+
+  const [videoPickerOpen, setVideoPickerOpen] = createSignal(false)
+  const [audioPickerOpen, setAudioPickerOpen] = createSignal(false)
+  const [subtitlePickerOpen, setSubtitlePickerOpen] = createSignal(false)
+
+  const [container, setContainer] = createSignal("mkv")
+  const [dstDir, setDstDir] = createSignal("")
+  const [dstName, setDstName] = createSignal("")
+  const [dstNameEdited, setDstNameEdited] = createSignal(false)
+  const [overwrite, setOverwrite] = createSignal(false)
+  const [deleteSource, setDeleteSource] = createSignal(false)
+
+  const [commonTrimStart, setCommonTrimStart] = createSignal("")
+  const [commonTrimEnd, setCommonTrimEnd] = createSignal("")
+
+  const [validation, setValidation] =
+    createSignal<MediaManualValidationResponse | null>(null)
+  const [validationError, setValidationError] = createSignal<string>()
+  const [validating, setValidating] = createSignal(false)
+  const [submitting, setSubmitting] = createSignal(false)
+  const [submitError, setSubmitError] = createSignal<string>()
+  const [submittedJob, setSubmittedJob] =
+    createSignal<MediaSubmitResponse | null>(null)
+
+  // --- Batch state ---
+  const [batchSrcDir, setBatchSrcDir] = createSignal("")
+  const [batchDstDir, setBatchDstDir] = createSignal("")
+  const [scanResp, setScanResp] = createSignal<MediaScanResponse | null>(null)
+  const [scanning, setScanning] = createSignal(false)
+  const [scanError, setScanError] = createSignal<string>()
+  const [selectedBases, setSelectedBases] = createSignal<string[]>([])
+  const [batchOverwrite, setBatchOverwrite] = createSignal(false)
+  const [batchDeleteSource, setBatchDeleteSource] = createSignal(false)
+  const [batchValidation, setBatchValidation] =
+    createSignal<MediaBatchValidateResponse | null>(null)
+  const [batchValidationError, setBatchValidationError] = createSignal<string>()
+  const [validatingBatch, setValidatingBatch] = createSignal(false)
+  const [submittingBatch, setSubmittingBatch] = createSignal(false)
+  const [batchResult, setBatchResult] =
+    createSignal<MediaBatchSubmitData | null>(null)
+  const [batchSubmitError, setBatchSubmitError] = createSignal<string>()
+  const [batchErrorResults, setBatchErrorResults] = createSignal<
+    MediaBatchJobResult[] | undefined
+  >(undefined)
+
+  let draftSeq = 0
+  const nextId = (kind: TrackKind) => `${kind}-${++draftSeq}`
+
+  onMount(async () => {
+    try {
+      const resp = await getMediaCapabilities()
+      if (resp.code === 200 || resp.code === 202) {
+        setCapabilities(resp.data)
+      } else {
+        setCapsLoadError(formatRespError(resp))
+      }
+    } catch (e) {
+      setCapsLoadError(e instanceof Error ? e.message : String(e))
+    }
+  })
+
+  // --- Draft patch helpers ---
+  const patchVideo = (patch: Partial<VideoDraft>) =>
+    setVideoDraft((prev) => (prev ? { ...prev, ...patch } : prev))
+  const patchAudio = (id: string, patch: Partial<AudioDraft>) =>
+    setAudios((prev) =>
+      prev.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)),
+    )
+  const patchSubtitle = (id: string, patch: Partial<SubtitleDraft>) =>
+    setSubtitles((prev) =>
+      prev.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)),
+    )
+
+  const loadTrackProbe = async (kind: TrackKind, id: string, path: string) => {
+    const patch = (next: Partial<VideoDraft & AudioDraft & SubtitleDraft>) => {
+      if (kind === "video") patchVideo(next)
+      else if (kind === "audio") patchAudio(id, next)
+      else patchSubtitle(id, next)
+    }
+    patch({ loading: true, error: undefined })
+    try {
+      const resp = await probeMedia(path)
+      if (resp.code !== 200 && resp.code !== 202) {
+        patch({ loading: false, error: formatRespError(resp) })
+        return
+      }
+      const probe = resp.data
+      const streams = matchingStreams(probe, kind)
+      const first = streams[0]
+      const streamIndex = first?.index ?? 0
+      const error =
+        streams.length === 0
+          ? t("manage.muxer.manual.no_matching_stream")
+          : undefined
+      if (kind === "video") {
+        setVideoDraft((prev) =>
+          prev && prev.id === id
+            ? {
+                ...prev,
+                probe,
+                loading: false,
+                error,
+                streamIndex,
+                language: prev.language || first?.language || "",
+              }
+            : prev,
+        )
+      } else if (kind === "audio") {
+        setAudios((prev) =>
+          prev.map((draft) =>
+            draft.id === id
+              ? {
+                  ...draft,
+                  probe,
+                  loading: false,
+                  error,
+                  streamIndex,
+                  language: draft.language || first?.language || "",
+                }
+              : draft,
+          ),
+        )
+      } else {
+        setSubtitles((prev) =>
+          prev.map((draft) =>
+            draft.id === id
+              ? {
+                  ...draft,
+                  probe,
+                  loading: false,
+                  error,
+                  streamIndex,
+                  language: draft.language || first?.language || "",
+                }
+              : draft,
+          ),
+        )
+      }
+    } catch (e) {
+      patch({
+        loading: false,
+        error: e instanceof Error ? e.message : String(e),
+      })
+    }
+  }
+
+  const onVideoSelected = (paths: string[]) => {
+    const path = paths[0]
+    if (!path) return
+    const draft: VideoDraft = {
+      id: nextId("video"),
+      sourcePath: path,
+      streamIndex: 0,
+      loading: true,
+      trimStartSec: null,
+      trimEndSec: null,
+      mode: "copy",
+      quality: "balanced",
+      language: "",
+      title: "",
+    }
+    setVideoDraft(draft)
+    void loadTrackProbe("video", draft.id, path)
+  }
+
+  const onAudiosSelected = (paths: string[]) => {
+    const drafts: AudioDraft[] = paths.map((path) => ({
+      id: nextId("audio"),
+      sourcePath: path,
+      streamIndex: 0,
+      loading: true,
+      trimStartSec: null,
+      trimEndSec: null,
+      mode: "copy",
+      codec: "aac",
+      bitrateKbps: 192,
+      language: "",
+      title: "",
+      isDefault: false,
+    }))
+    if (drafts.length === 0) return
+    setAudios((prev) => [...prev, ...drafts])
+    drafts.forEach(
+      (draft) => void loadTrackProbe("audio", draft.id, draft.sourcePath),
+    )
+  }
+
+  const onSubtitlesSelected = (paths: string[]) => {
+    const drafts: SubtitleDraft[] = paths.map((path) => ({
+      id: nextId("subtitle"),
+      sourcePath: path,
+      streamIndex: 0,
+      loading: true,
+      trimStartSec: null,
+      trimEndSec: null,
+      delayMs: 0,
+      language: "",
+      title: "",
+      isDefault: false,
+      forced: false,
+    }))
+    if (drafts.length === 0) return
+    setSubtitles((prev) => [...prev, ...drafts])
+    drafts.forEach(
+      (draft) => void loadTrackProbe("subtitle", draft.id, draft.sourcePath),
+    )
+  }
+
+  const applyCommonTrim = () => {
+    const start = parseNullableNumber(commonTrimStart())
+    const end = parseNullableNumber(commonTrimEnd())
+    setVideoDraft((prev) =>
+      prev ? { ...prev, trimStartSec: start, trimEndSec: end } : prev,
+    )
+    setAudios((prev) =>
+      prev.map((draft) => ({
+        ...draft,
+        trimStartSec: start,
+        trimEndSec: end,
+      })),
+    )
+    setSubtitles((prev) =>
+      prev.map((draft) => ({
+        ...draft,
+        trimStartSec: start,
+        trimEndSec: end,
+      })),
+    )
+  }
+
+  const clearCommonTrim = () => {
+    setCommonTrimStart("")
+    setCommonTrimEnd("")
+    setVideoDraft((prev) =>
+      prev ? { ...prev, trimStartSec: null, trimEndSec: null } : prev,
+    )
+    setAudios((prev) =>
+      prev.map((draft) => ({
+        ...draft,
+        trimStartSec: null,
+        trimEndSec: null,
+      })),
+    )
+    setSubtitles((prev) =>
+      prev.map((draft) => ({
+        ...draft,
+        trimStartSec: null,
+        trimEndSec: null,
+      })),
+    )
+  }
+
+  const suggestedDstName = createMemo(() => {
+    const source = videoDraft()?.sourcePath ?? audios()[0]?.sourcePath
+    if (!source) return ""
+    return `${stemOfPath(source)}.${container()}`
+  })
+
+  createEffect(
+    on(suggestedDstName, (name) => {
+      if (name && !dstNameEdited()) {
+        setDstName(name)
+      }
+    }),
+  )
+
+  const buildManualRequest = (): MediaManualMuxRequest => {
+    const video = videoDraft()
+    return {
+      video: video
+        ? {
+            source_path: video.sourcePath,
+            stream_index: video.streamIndex,
+            trim_start_sec: video.trimStartSec,
+            trim_end_sec: video.trimEndSec,
+            mode: video.mode,
+            quality: video.mode === "reencode" ? video.quality : "",
+            language: video.language.trim(),
+            title: video.title.trim(),
+          }
+        : null,
+      audios: audios().map((draft) => ({
+        source_path: draft.sourcePath,
+        stream_index: draft.streamIndex,
+        trim_start_sec: draft.trimStartSec,
+        trim_end_sec: draft.trimEndSec,
+        mode: draft.mode,
+        codec: draft.mode === "reencode" ? draft.codec : undefined,
+        bitrate_kbps: draft.mode === "reencode" ? draft.bitrateKbps : undefined,
+        language: draft.language.trim(),
+        title: draft.title.trim(),
+        default: draft.isDefault,
+      })),
+      subtitles: subtitles().map((draft) => ({
+        source_path: draft.sourcePath,
+        stream_index: draft.streamIndex,
+        trim_start_sec: draft.trimStartSec,
+        trim_end_sec: draft.trimEndSec,
+        delay_ms: draft.delayMs,
+        language: draft.language.trim(),
+        title: draft.title.trim(),
+        default: draft.isDefault,
+        forced: draft.forced,
+      })),
+      container: container(),
+      dst_dir: dstDir().trim(),
+      dst_name: dstName().trim() || suggestedDstName() || undefined,
+      overwrite: overwrite(),
+      delete_source: deleteSource(),
+    }
+  }
+
+  const manualTracksReady = () => {
+    const video = videoDraft()
+    if (video && (video.loading || video.error || !video.probe)) return false
+    if (audios().length === 0) return false
+    if (
+      audios().some((draft) => draft.loading || draft.error || !draft.probe)
+    ) {
+      return false
+    }
+    if (
+      subtitles().some((draft) => draft.loading || draft.error || !draft.probe)
+    ) {
+      return false
+    }
+    return true
+  }
+
+  // Debounced validation preview: re-runs whenever the serialized request
+  // changes, waits 400ms of quiet, then asks the server to validate.
+  let validationSeq = 0
+  let validationTimer: ReturnType<typeof setTimeout> | undefined
+  createEffect(
+    on(
+      () => JSON.stringify(buildManualRequest()),
+      (serialized) => {
+        if (validationTimer !== undefined) {
+          clearTimeout(validationTimer)
+          validationTimer = undefined
+        }
+        const req = JSON.parse(serialized) as MediaManualMuxRequest
+        if (!req.dst_dir || audios().length === 0 || !manualTracksReady()) {
+          setValidation(null)
+          setValidationError(undefined)
+          setValidating(false)
+          return
+        }
+        setValidating(true)
+        const seq = ++validationSeq
+        validationTimer = setTimeout(async () => {
+          try {
+            const resp = await validateManualMux(req)
+            if (seq !== validationSeq) return
+            if (resp.code === 200 || resp.code === 202) {
+              setValidation(resp.data)
+              setValidationError(undefined)
+            } else {
+              setValidation(null)
+              setValidationError(formatRespError(resp))
+            }
+          } catch (e) {
+            if (seq !== validationSeq) return
+            setValidation(null)
+            setValidationError(e instanceof Error ? e.message : String(e))
+          } finally {
+            if (seq === validationSeq) {
+              setValidating(false)
+            }
+          }
+        }, 400)
+      },
+    ),
+  )
+  onCleanup(() => {
+    if (validationTimer !== undefined) clearTimeout(validationTimer)
+  })
+
+  const canSubmitManual = () =>
+    capOk() &&
+    dstDir().trim() !== "" &&
+    manualTracksReady() &&
+    validation()?.valid === true &&
+    !validating() &&
+    !submitting()
+
+  const submitManual = async () => {
+    if (!canSubmitManual()) return
+    setSubmitting(true)
+    setSubmitError(undefined)
+    setSubmittedJob(null)
+    try {
+      const resp = await submitManualMux(buildManualRequest())
+      if (resp.code === 200 || resp.code === 202) {
+        setSubmittedJob(resp.data)
+        notify.success(
+          t("manage.muxer.submit_success", { jobId: resp.data.job.id }),
+        )
+      } else {
+        const message = formatRespError(resp)
+        setSubmitError(message)
+        notify.error(message)
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      setSubmitError(message)
+      notify.error(message)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const timelineTracks = createMemo<MediaTimelineTrack[]>(() => {
+    const tracks: MediaTimelineTrack[] = []
+    const pushDraft = (
+      draft: VideoDraft | AudioDraft | SubtitleDraft,
+      kind: TrackKind,
+    ) => {
+      if (!draft.probe) return
+      const stream = (draft.probe.streams ?? []).find(
+        (candidate) => candidate.index === draft.streamIndex,
+      )
+      tracks.push({
+        id: draft.id,
+        kind,
+        label: `${baseDisplayName(draft.sourcePath)} #${draft.streamIndex}`,
+        durationSec: stream?.duration_sec ?? draft.probe.duration_sec ?? 0,
+        trimStartSec: draft.trimStartSec,
+        trimEndSec: draft.trimEndSec,
+        delayMs: kind === "subtitle" ? (draft as SubtitleDraft).delayMs : 0,
+      })
+    }
+    const video = videoDraft()
+    if (video) pushDraft(video, "video")
+    audios().forEach((draft) => pushDraft(draft, "audio"))
+    subtitles().forEach((draft) => pushDraft(draft, "subtitle"))
+    return tracks
+  })
+
+  const timelineTotal = createMemo(() =>
+    timelineTracks().reduce(
+      (max, track) => Math.max(max, track.durationSec),
+      0,
+    ),
+  )
+
+  // --- Batch ---
+  const batchSameDir = () =>
+    batchSrcDir().trim() !== "" &&
+    batchDstDir().trim() !== "" &&
+    standardizePath(batchSrcDir()) === standardizePath(batchDstDir())
+
+  const onBatchSrcChange = (value: string) => {
+    setBatchSrcDir(value)
+    setScanResp(null)
+    setScanError(undefined)
+    setSelectedBases([])
+    setBatchValidation(null)
+    setBatchValidationError(undefined)
+    setBatchResult(null)
+    setBatchErrorResults(undefined)
+  }
+
+  const onBatchDstChange = (value: string) => {
+    setBatchDstDir(value)
+    setBatchValidation(null)
+    setBatchValidationError(undefined)
+    setBatchResult(null)
+    setBatchErrorResults(undefined)
+    setBatchSubmitError(undefined)
+  }
+
+  const scanBatch = async () => {
+    const srcDir = batchSrcDir().trim()
+    if (!srcDir || scanning()) return
+    setScanning(true)
+    setScanError(undefined)
+    setBatchResult(null)
+    setBatchErrorResults(undefined)
+    setBatchSubmitError(undefined)
+    setBatchValidation(null)
+    setBatchValidationError(undefined)
+    try {
+      const resp = await scanMuxFolder(srcDir)
+      if (resp.code === 200 || resp.code === 202) {
+        setScanResp(resp.data)
+        setSelectedBases(
+          resp.data.groups
+            .filter((group) => !group.blocked)
+            .map((group) => group.base),
+        )
+      } else {
+        setScanResp(null)
+        const message = formatRespError(resp)
+        setScanError(message)
+        notify.error(message)
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      setScanResp(null)
+      setScanError(message)
+      notify.error(message)
+    } finally {
+      setScanning(false)
+    }
+  }
+
+  const toggleBase = (base: string, checked: boolean) =>
+    setSelectedBases((prev) =>
+      checked
+        ? prev.includes(base)
+          ? prev
+          : [...prev, base]
+        : prev.filter((candidate) => candidate !== base),
+    )
+
+  const buildBatchRequest = (): MediaBatchMuxRequest => ({
+    src_dir: batchSrcDir().trim(),
+    dst_dir: batchDstDir().trim(),
+    bases: [...selectedBases()],
+    overwrite: batchOverwrite(),
+    delete_source: batchDeleteSource(),
+  })
+
+  const canValidateBatch = () =>
+    batchDstDir().trim() !== "" &&
+    selectedBases().length > 0 &&
+    !batchSameDir() &&
+    !validatingBatch() &&
+    !submittingBatch()
+
+  const canSubmitBatch = () =>
+    batchDstDir().trim() !== "" &&
+    selectedBases().length > 0 &&
+    !batchSameDir() &&
+    !validatingBatch() &&
+    !submittingBatch()
+
+  const validateBatch = async () => {
+    if (!canValidateBatch()) return
+    setValidatingBatch(true)
+    setBatchValidationError(undefined)
+    try {
+      const resp = await validateBatchMux(buildBatchRequest())
+      if (resp.code === 200 || resp.code === 202) {
+        setBatchValidation(resp.data)
+      } else {
+        setBatchValidation(null)
+        const message = formatRespError(resp)
+        setBatchValidationError(message)
+        notify.error(message)
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      setBatchValidation(null)
+      setBatchValidationError(message)
+      notify.error(message)
+    } finally {
+      setValidatingBatch(false)
+    }
+  }
+
+  const extractBatchErrorResults = (data: unknown) => {
+    const errorData = getErrorData(data)
+    const details = errorData?.details
+    if (Array.isArray(details)) {
+      return details as MediaBatchJobResult[]
+    }
+    if (details && typeof details === "object") {
+      const results = (details as { results?: unknown }).results
+      if (Array.isArray(results)) return results as MediaBatchJobResult[]
+    }
+    return undefined
+  }
+
+  const submitBatch = async () => {
+    if (!canSubmitBatch()) return
+    setSubmittingBatch(true)
+    setBatchSubmitError(undefined)
+    setBatchResult(null)
+    setBatchErrorResults(undefined)
+    try {
+      const resp = await submitBatchMux(buildBatchRequest())
+      if (resp.code === 200 || resp.code === 202) {
+        setBatchResult(resp.data)
+        notify.success(
+          t("manage.muxer.batch.submit_success_summary", {
+            queued: resp.data.summary.queued,
+            deduplicated: resp.data.summary.deduplicated,
+            rejected: resp.data.summary.rejected,
+          }),
+        )
+      } else {
+        const message = formatRespError(resp, false)
+        setBatchSubmitError(message)
+        setBatchErrorResults(extractBatchErrorResults(resp.data))
+        notify.error(message)
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      setBatchSubmitError(message)
+      notify.error(message)
+    } finally {
+      setSubmittingBatch(false)
+    }
+  }
+
+  const batchResultBadge = (status: string) => {
+    switch (status) {
+      case "queued":
+        return t("manage.muxer.batch.result_queued")
+      case "deduplicated":
+        return t("manage.muxer.batch.result_deduplicated")
+      case "rejected":
+        return t("manage.muxer.batch.result_rejected")
+      default:
+        return status
+    }
+  }
+
+  const batchStatusColor = (
+    status: string,
+  ): "success" | "info" | "danger" | "neutral" => {
+    if (status === "queued") return "success"
+    if (status === "deduplicated") return "info"
+    if (status === "rejected") return "danger"
+    return "neutral"
+  }
+
+  const streamSelect = (
+    draft: VideoDraft | AudioDraft | SubtitleDraft,
+    kind: TrackKind,
+    onPick: (streamIndex: number) => void,
+  ) => {
+    const streams = draft.probe ? matchingStreams(draft.probe, kind) : []
+    return (
+      <Show when={streams.length > 1}>
+        <FormControl w="16rem">
+          <FormLabel for={`muxer-${draft.id}-stream`}>
+            {t("manage.muxer.manual.stream_label")}
+          </FormLabel>
+          <SelectWrapper
+            ariaLabel={t("manage.muxer.manual.stream_label")}
+            value={draft.streamIndex}
+            onChange={onPick}
+            options={streams.map((stream) => ({
+              value: stream.index,
+              label: streamOptionLabel(stream),
+            }))}
+          />
+        </FormControl>
+      </Show>
+    )
+  }
+
+  const draftStatus = (draft: VideoDraft | AudioDraft | SubtitleDraft) => (
+    <>
+      <Show when={draft.loading}>
+        <Text fontSize="$sm" color="$neutral11">
+          {t("manage.muxer.manual.probing")}
+        </Text>
+      </Show>
+      <Show when={draft.error}>
+        <Text fontSize="$sm" color="$danger11" role="alert">
+          {draft.error}
+        </Text>
+      </Show>
+    </>
+  )
+
+  const trimInputs = (
+    draft: VideoDraft | AudioDraft | SubtitleDraft,
+    onPatch: (patch: {
+      trimStartSec?: number | null
+      trimEndSec?: number | null
+    }) => void,
+  ) => (
+    <HStack spacing="$3" flexWrap="wrap" alignItems="flex-end">
+      <FormControl w="9rem">
+        <FormLabel for={`muxer-${draft.id}-trim-start`}>
+          {t("manage.muxer.trim_start")}
+        </FormLabel>
+        <Input
+          id={`muxer-${draft.id}-trim-start`}
+          type="number"
+          min="0"
+          step="0.1"
+          value={draft.trimStartSec === null ? "" : String(draft.trimStartSec)}
+          onInput={(e) =>
+            onPatch({
+              trimStartSec: parseNullableNumber(e.currentTarget.value),
+            })
+          }
+        />
+      </FormControl>
+      <FormControl w="9rem">
+        <FormLabel for={`muxer-${draft.id}-trim-end`}>
+          {t("manage.muxer.trim_end")}
+        </FormLabel>
+        <Input
+          id={`muxer-${draft.id}-trim-end`}
+          type="number"
+          min="0"
+          step="0.1"
+          value={draft.trimEndSec === null ? "" : String(draft.trimEndSec)}
+          onInput={(e) =>
+            onPatch({
+              trimEndSec: parseNullableNumber(e.currentTarget.value),
+            })
+          }
+        />
+      </FormControl>
+    </HStack>
+  )
+
+  const metadataInputs = (
+    draft: VideoDraft | AudioDraft | SubtitleDraft,
+    onPatch: (patch: { language?: string; title?: string }) => void,
+  ) => (
+    <HStack spacing="$3" flexWrap="wrap" alignItems="flex-end">
+      <FormControl w="9rem">
+        <FormLabel for={`muxer-${draft.id}-language`}>
+          {t("manage.muxer.language")}
+        </FormLabel>
+        <Input
+          id={`muxer-${draft.id}-language`}
+          value={draft.language}
+          onInput={(e) => onPatch({ language: e.currentTarget.value })}
+        />
+      </FormControl>
+      <FormControl w="14rem">
+        <FormLabel for={`muxer-${draft.id}-title`}>
+          {t("manage.muxer.metadata_title")}
+        </FormLabel>
+        <Input
+          id={`muxer-${draft.id}-title`}
+          value={draft.title}
+          onInput={(e) => onPatch({ title: e.currentTarget.value })}
+        />
+      </FormControl>
+    </HStack>
+  )
+
+  const moveButtons = (onMove: (dir: -1 | 1) => void, disabled: boolean) => (
+    <HStack spacing="$1">
+      <Button
+        size="xs"
+        variant="outline"
+        colorScheme="neutral"
+        aria-label={t("manage.muxer.manual.move_up")}
+        disabled={disabled}
+        onClick={() => onMove(-1)}
+      >
+        ↑
+      </Button>
+      <Button
+        size="xs"
+        variant="outline"
+        colorScheme="neutral"
+        aria-label={t("manage.muxer.manual.move_down")}
+        disabled={disabled}
+        onClick={() => onMove(1)}
+      >
+        ↓
+      </Button>
+    </HStack>
+  )
+
+  const cardProps = {
+    w: "$full" as const,
+    spacing: "$3" as const,
+    alignItems: "start" as const,
+    p: "$3",
+    borderWidth: "1px",
+    borderColor: "$neutral4",
+    rounded: "$lg",
+  }
+
+  return (
+    <VStack w="$full" alignItems="start" spacing="$4" maxW="1000px">
+      <Heading size="lg">{t("manage.muxer.title")}</Heading>
+      <Text fontSize="$sm" color="$neutral11">
+        {t("manage.muxer.desc")}
+      </Text>
+
+      <Show when={capsLoadError()}>
+        <Box
+          w="$full"
+          p="$3"
+          rounded="$md"
+          bgColor="$danger3"
+          color="$danger11"
+        >
+          <Text fontSize="$sm" role="alert">
+            {t("manage.muxer.load_capabilities_failed", {
+              message: capsLoadError() ?? "",
+            })}
+          </Text>
+        </Box>
+      </Show>
+
+      <Show when={!capsLoadError() && !capabilities()}>
+        <Box
+          w="$full"
+          p="$3"
+          rounded="$md"
+          bgColor="$neutral3"
+          color="$neutral11"
+        >
+          <Text fontSize="$sm">{t("manage.muxer.capabilities_loading")}</Text>
+        </Box>
+      </Show>
+
+      <Show when={capabilities() && !capOk()}>
+        <Box
+          w="$full"
+          p="$3"
+          rounded="$md"
+          bgColor="$warning3"
+          color="$warning11"
+        >
+          <Show
+            when={capabilities()?.enabled === false}
+            fallback={
+              <Text fontSize="$sm">
+                {t("manage.muxer.capabilities_unavailable", {
+                  reason: capabilities()?.reason ?? "",
+                })}
+              </Text>
+            }
+          >
+            <Text fontSize="$sm">
+              {t("manage.muxer.capabilities_disabled")}
+              <Show when={capabilities()?.reason}>
+                {` ${capabilities()?.reason}`}
+              </Show>
+            </Text>
+          </Show>
+        </Box>
+      </Show>
+
+      <Show when={capOk()}>
+        <VStack w="$full" alignItems="stretch" spacing="$4">
+          <HStack
+            role="tablist"
+            aria-label={t("manage.muxer.mode_tabs_label")}
+            spacing="$2"
+            flexWrap="wrap"
+          >
+            <Button
+              role="tab"
+              aria-selected={tab() === "manual"}
+              colorScheme={tab() === "manual" ? "accent" : "neutral"}
+              variant={tab() === "manual" ? "solid" : "outline"}
+              onClick={() => setTab("manual")}
+            >
+              {t("manage.muxer.tab_manual")}
+            </Button>
+            <Button
+              role="tab"
+              aria-selected={tab() === "batch"}
+              colorScheme={tab() === "batch" ? "accent" : "neutral"}
+              variant={tab() === "batch" ? "solid" : "outline"}
+              onClick={() => setTab("batch")}
+            >
+              {t("manage.muxer.tab_batch")}
+            </Button>
+          </HStack>
+
+          <Show when={tab() === "manual"}>
+            <VStack {...cardProps}>
+              {/* Video */}
+              <VStack w="$full" alignItems="start" spacing="$2">
+                <Heading size="lg">{t("manage.muxer.kind_video")}</Heading>
+                <HStack spacing="$2" flexWrap="wrap">
+                  <Button
+                    size="sm"
+                    colorScheme="accent"
+                    onClick={() => setVideoPickerOpen(true)}
+                  >
+                    {t("manage.muxer.manual.choose_video")}
+                  </Button>
+                  <Show when={videoDraft()}>
+                    <Button
+                      size="sm"
+                      colorScheme="danger"
+                      variant="outline"
+                      onClick={() => setVideoDraft(null)}
+                    >
+                      {t("manage.muxer.manual.remove_video")}
+                    </Button>
+                  </Show>
+                </HStack>
+                <Show
+                  when={videoDraft()}
+                  fallback={
+                    <Text fontSize="$sm" color="$neutral11">
+                      {t("manage.muxer.manual.no_video")}
+                    </Text>
+                  }
+                >
+                  {(draft) => (
+                    <VStack w="$full" alignItems="start" spacing="$2">
+                      <Text
+                        fontSize="$sm"
+                        fontFamily="$mono"
+                        css={{ wordBreak: "break-all" }}
+                      >
+                        {draft().sourcePath}
+                      </Text>
+                      {draftStatus(draft())}
+                      {streamSelect(draft(), "video", (streamIndex) =>
+                        patchVideo({ streamIndex }),
+                      )}
+                      <HStack
+                        spacing="$3"
+                        flexWrap="wrap"
+                        alignItems="flex-end"
+                      >
+                        <FormControl w="11rem">
+                          <FormLabel for="muxer-video-mode">
+                            {t("manage.muxer.video_mode")}
+                          </FormLabel>
+                          <SelectWrapper
+                            ariaLabel={t("manage.muxer.video_mode")}
+                            value={draft().mode}
+                            onChange={(mode) =>
+                              patchVideo({
+                                mode: mode as VideoDraft["mode"],
+                              })
+                            }
+                            options={[
+                              {
+                                value: "copy",
+                                label: t("manage.muxer.mode_copy"),
+                              },
+                              {
+                                value: "reencode",
+                                label: t("manage.muxer.mode_reencode"),
+                              },
+                            ]}
+                          />
+                        </FormControl>
+                        <Show when={draft().mode === "reencode"}>
+                          <FormControl w="11rem">
+                            <FormLabel for="muxer-video-quality">
+                              {t("manage.muxer.video_quality")}
+                            </FormLabel>
+                            <SelectWrapper
+                              ariaLabel={t("manage.muxer.video_quality")}
+                              value={draft().quality}
+                              onChange={(quality) =>
+                                patchVideo({
+                                  quality: quality as VideoDraft["quality"],
+                                })
+                              }
+                              options={[
+                                {
+                                  value: "high",
+                                  label: t("manage.muxer.quality_high"),
+                                },
+                                {
+                                  value: "balanced",
+                                  label: t("manage.muxer.quality_balanced"),
+                                },
+                                {
+                                  value: "small",
+                                  label: t("manage.muxer.quality_small"),
+                                },
+                              ]}
+                            />
+                          </FormControl>
+                        </Show>
+                      </HStack>
+                      {trimInputs(draft(), (patch) => patchVideo(patch))}
+                      {metadataInputs(draft(), (patch) => patchVideo(patch))}
+                    </VStack>
+                  )}
+                </Show>
+              </VStack>
+
+              {/* Audio */}
+              <VStack w="$full" alignItems="start" spacing="$2">
+                <Heading size="lg">{t("manage.muxer.kind_audio")}</Heading>
+                <Button
+                  size="sm"
+                  colorScheme="accent"
+                  onClick={() => setAudioPickerOpen(true)}
+                >
+                  {t("manage.muxer.manual.choose_audio")}
+                </Button>
+                <Show
+                  when={audios().length > 0}
+                  fallback={
+                    <Text fontSize="$sm" color="$neutral11">
+                      {t("manage.muxer.manual.no_audio")}
+                    </Text>
+                  }
+                >
+                  <VStack w="$full" alignItems="stretch" spacing="$3">
+                    <For each={audios()}>
+                      {(draft, index) => (
+                        <Box
+                          w="$full"
+                          p="$3"
+                          borderWidth="1px"
+                          borderColor="$neutral4"
+                          rounded="$lg"
+                        >
+                          <VStack w="$full" alignItems="start" spacing="$2">
+                            <HStack
+                              w="$full"
+                              spacing="$2"
+                              alignItems="center"
+                              flexWrap="wrap"
+                            >
+                              <Text
+                                flex="1"
+                                minW="0"
+                                fontSize="$sm"
+                                fontFamily="$mono"
+                                css={{ wordBreak: "break-all" }}
+                              >
+                                {draft.sourcePath}
+                              </Text>
+                              {moveButtons(
+                                (dir) =>
+                                  setAudios((prev) =>
+                                    moveInList(prev, draft.id, dir),
+                                  ),
+                                audios().length < 2,
+                              )}
+                              <Button
+                                size="xs"
+                                colorScheme="danger"
+                                variant="outline"
+                                aria-label={t(
+                                  "manage.muxer.manual.remove_track",
+                                )}
+                                onClick={() =>
+                                  setAudios((prev) =>
+                                    prev.filter(
+                                      (candidate) => candidate.id !== draft.id,
+                                    ),
+                                  )
+                                }
+                              >
+                                {t("manage.muxer.manual.remove_track")}
+                              </Button>
+                            </HStack>
+                            {draftStatus(draft)}
+                            {streamSelect(draft, "audio", (streamIndex) =>
+                              patchAudio(draft.id, { streamIndex }),
+                            )}
+                            <HStack
+                              spacing="$3"
+                              flexWrap="wrap"
+                              alignItems="flex-end"
+                            >
+                              <FormControl w="11rem">
+                                <FormLabel for={`muxer-${draft.id}-mode`}>
+                                  {t("manage.muxer.audio_mode")}
+                                </FormLabel>
+                                <SelectWrapper
+                                  ariaLabel={t("manage.muxer.audio_mode")}
+                                  value={draft.mode}
+                                  onChange={(mode) =>
+                                    patchAudio(draft.id, {
+                                      mode: mode as AudioDraft["mode"],
+                                    })
+                                  }
+                                  options={[
+                                    {
+                                      value: "copy",
+                                      label: t("manage.muxer.mode_copy"),
+                                    },
+                                    {
+                                      value: "reencode",
+                                      label: t("manage.muxer.mode_reencode"),
+                                    },
+                                  ]}
+                                />
+                              </FormControl>
+                              <Show when={draft.mode === "reencode"}>
+                                <FormControl w="10rem">
+                                  <FormLabel for={`muxer-${draft.id}-codec`}>
+                                    {t("manage.muxer.audio_codec")}
+                                  </FormLabel>
+                                  <SelectWrapper
+                                    ariaLabel={t("manage.muxer.audio_codec")}
+                                    value={draft.codec}
+                                    onChange={(codec) =>
+                                      patchAudio(draft.id, {
+                                        codec: codec as AudioDraft["codec"],
+                                      })
+                                    }
+                                    options={[
+                                      { value: "aac", label: "aac" },
+                                      {
+                                        value: "vorbis",
+                                        label: "vorbis",
+                                      },
+                                    ]}
+                                  />
+                                </FormControl>
+                                <FormControl w="10rem">
+                                  <FormLabel for={`muxer-${draft.id}-bitrate`}>
+                                    {t("manage.muxer.audio_bitrate")}
+                                  </FormLabel>
+                                  <SelectWrapper
+                                    ariaLabel={t("manage.muxer.audio_bitrate")}
+                                    value={draft.bitrateKbps}
+                                    onChange={(bitrate) =>
+                                      patchAudio(draft.id, {
+                                        bitrateKbps: bitrate,
+                                      })
+                                    }
+                                    options={[320, 192, 128, 96].map(
+                                      (value) => ({
+                                        value,
+                                        label: `${value} kbps`,
+                                      }),
+                                    )}
+                                  />
+                                </FormControl>
+                              </Show>
+                            </HStack>
+                            {trimInputs(draft, (patch) =>
+                              patchAudio(draft.id, patch),
+                            )}
+                            {metadataInputs(draft, (patch) =>
+                              patchAudio(draft.id, patch),
+                            )}
+                            <Checkbox
+                              checked={draft.isDefault}
+                              onChange={(e) =>
+                                patchAudio(draft.id, {
+                                  isDefault: e.currentTarget.checked,
+                                })
+                              }
+                            >
+                              {t("manage.muxer.is_default")}
+                            </Checkbox>
+                            <Text fontSize="$xs" color="$neutral10">
+                              {index() + 1}
+                            </Text>
+                          </VStack>
+                        </Box>
+                      )}
+                    </For>
+                  </VStack>
+                </Show>
+              </VStack>
+
+              {/* Subtitles */}
+              <VStack w="$full" alignItems="start" spacing="$2">
+                <Heading size="lg">{t("manage.muxer.kind_subtitle")}</Heading>
+                <Button
+                  size="sm"
+                  colorScheme="accent"
+                  onClick={() => setSubtitlePickerOpen(true)}
+                >
+                  {t("manage.muxer.manual.choose_subtitle")}
+                </Button>
+                <Show
+                  when={subtitles().length > 0}
+                  fallback={
+                    <Text fontSize="$sm" color="$neutral11">
+                      {t("manage.muxer.manual.no_subtitle")}
+                    </Text>
+                  }
+                >
+                  <VStack w="$full" alignItems="stretch" spacing="$3">
+                    <For each={subtitles()}>
+                      {(draft, index) => (
+                        <Box
+                          w="$full"
+                          p="$3"
+                          borderWidth="1px"
+                          borderColor="$neutral4"
+                          rounded="$lg"
+                        >
+                          <VStack w="$full" alignItems="start" spacing="$2">
+                            <HStack
+                              w="$full"
+                              spacing="$2"
+                              alignItems="center"
+                              flexWrap="wrap"
+                            >
+                              <Text
+                                flex="1"
+                                minW="0"
+                                fontSize="$sm"
+                                fontFamily="$mono"
+                                css={{ wordBreak: "break-all" }}
+                              >
+                                {draft.sourcePath}
+                              </Text>
+                              {moveButtons(
+                                (dir) =>
+                                  setSubtitles((prev) =>
+                                    moveInList(prev, draft.id, dir),
+                                  ),
+                                subtitles().length < 2,
+                              )}
+                              <Button
+                                size="xs"
+                                colorScheme="danger"
+                                variant="outline"
+                                aria-label={t(
+                                  "manage.muxer.manual.remove_track",
+                                )}
+                                onClick={() =>
+                                  setSubtitles((prev) =>
+                                    prev.filter(
+                                      (candidate) => candidate.id !== draft.id,
+                                    ),
+                                  )
+                                }
+                              >
+                                {t("manage.muxer.manual.remove_track")}
+                              </Button>
+                            </HStack>
+                            {draftStatus(draft)}
+                            {streamSelect(draft, "subtitle", (streamIndex) =>
+                              patchSubtitle(draft.id, { streamIndex }),
+                            )}
+                            {trimInputs(draft, (patch) =>
+                              patchSubtitle(draft.id, patch),
+                            )}
+                            <FormControl w="10rem">
+                              <FormLabel for={`muxer-${draft.id}-delay`}>
+                                {t("manage.muxer.delay_ms")}
+                              </FormLabel>
+                              <Input
+                                id={`muxer-${draft.id}-delay`}
+                                type="number"
+                                step="1"
+                                value={String(draft.delayMs)}
+                                onInput={(e) =>
+                                  patchSubtitle(draft.id, {
+                                    delayMs: parseNumberOr(
+                                      e.currentTarget.value,
+                                      0,
+                                    ),
+                                  })
+                                }
+                              />
+                            </FormControl>
+                            {metadataInputs(draft, (patch) =>
+                              patchSubtitle(draft.id, patch),
+                            )}
+                            <HStack spacing="$3" flexWrap="wrap">
+                              <Checkbox
+                                checked={draft.isDefault}
+                                onChange={(e) =>
+                                  patchSubtitle(draft.id, {
+                                    isDefault: e.currentTarget.checked,
+                                  })
+                                }
+                              >
+                                {t("manage.muxer.is_default")}
+                              </Checkbox>
+                              <Checkbox
+                                checked={draft.forced}
+                                onChange={(e) =>
+                                  patchSubtitle(draft.id, {
+                                    forced: e.currentTarget.checked,
+                                  })
+                                }
+                              >
+                                {t("manage.muxer.is_forced")}
+                              </Checkbox>
+                            </HStack>
+                            <Text fontSize="$xs" color="$neutral10">
+                              {index() + 1}
+                            </Text>
+                          </VStack>
+                        </Box>
+                      )}
+                    </For>
+                  </VStack>
+                </Show>
+              </VStack>
+
+              {/* Common trim */}
+              <VStack w="$full" alignItems="start" spacing="$2">
+                <Heading size="lg">{t("manage.muxer.common_trim")}</Heading>
+                <HStack spacing="$3" flexWrap="wrap" alignItems="flex-end">
+                  <FormControl w="10rem">
+                    <FormLabel for="muxer-common-trim-start">
+                      {t("manage.muxer.common_trim_start")}
+                    </FormLabel>
+                    <Input
+                      id="muxer-common-trim-start"
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={commonTrimStart()}
+                      onInput={(e) => setCommonTrimStart(e.currentTarget.value)}
+                    />
+                  </FormControl>
+                  <FormControl w="10rem">
+                    <FormLabel for="muxer-common-trim-end">
+                      {t("manage.muxer.common_trim_end")}
+                    </FormLabel>
+                    <Input
+                      id="muxer-common-trim-end"
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={commonTrimEnd()}
+                      onInput={(e) => setCommonTrimEnd(e.currentTarget.value)}
+                    />
+                  </FormControl>
+                  <Button
+                    size="sm"
+                    colorScheme="accent"
+                    onClick={applyCommonTrim}
+                  >
+                    {t("manage.muxer.common_trim_apply")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    colorScheme="neutral"
+                    variant="outline"
+                    onClick={clearCommonTrim}
+                  >
+                    {t("manage.muxer.common_trim_clear")}
+                  </Button>
+                </HStack>
+              </VStack>
+
+              {/* Timeline */}
+              <Show when={timelineTracks().length > 0}>
+                <VStack w="$full" alignItems="start" spacing="$2">
+                  <Heading size="lg">{t("manage.muxer.timeline")}</Heading>
+                  <MediaTrackTimeline
+                    tracks={timelineTracks()}
+                    totalDurationSec={timelineTotal() || undefined}
+                  />
+                </VStack>
+              </Show>
+
+              {/* Output */}
+              <VStack w="$full" alignItems="start" spacing="$3">
+                <Heading size="lg">{t("manage.muxer.destination")}</Heading>
+                <FormControl w="14rem">
+                  <FormLabel for="muxer-container">
+                    {t("manage.muxer.container")}
+                  </FormLabel>
+                  <SelectWrapper
+                    ariaLabel={t("manage.muxer.container")}
+                    value={container()}
+                    onChange={setContainer}
+                    options={[
+                      { value: "mkv", label: "MKV" },
+                      { value: "mp4", label: "MP4" },
+                      { value: "webm", label: "WEBM" },
+                    ]}
+                  />
+                </FormControl>
+                <VStack w="$full" alignItems="start" spacing="$1">
+                  <Text fontWeight="bold" fontSize="$sm">
+                    {t("manage.muxer.destination")}
+                  </Text>
+                  <FolderPicker
+                    id="muxer-destination"
+                    value={dstDir()}
+                    onChange={setDstDir}
+                    placeholder={t("global.choose_or_input_path")}
+                  />
+                  <Show when={!dstDir().trim()}>
+                    <Text fontSize="$xs" color="$warning11">
+                      {t("manage.muxer.destination_required")}
+                    </Text>
+                  </Show>
+                </VStack>
+                <FormControl w={{ "@initial": "$full", "@sm": "24rem" }}>
+                  <FormLabel for="muxer-dst-name">
+                    {t("manage.muxer.dst_name")}
+                  </FormLabel>
+                  <Input
+                    id="muxer-dst-name"
+                    value={dstName()}
+                    placeholder={suggestedDstName()}
+                    onInput={(e) => {
+                      setDstNameEdited(true)
+                      setDstName(e.currentTarget.value)
+                    }}
+                  />
+                  <Show when={suggestedDstName()}>
+                    <Text fontSize="$xs" color="$neutral11">
+                      {t("manage.muxer.dst_name_suggestion", {
+                        name: suggestedDstName(),
+                      })}
+                    </Text>
+                  </Show>
+                </FormControl>
+                <HStack spacing="$4" flexWrap="wrap">
+                  <Checkbox
+                    checked={overwrite()}
+                    onChange={(e) => setOverwrite(e.currentTarget.checked)}
+                  >
+                    {t("manage.muxer.overwrite")}
+                  </Checkbox>
+                  <Checkbox
+                    checked={deleteSource()}
+                    onChange={(e) => setDeleteSource(e.currentTarget.checked)}
+                  >
+                    {t("manage.muxer.delete_source")}
+                  </Checkbox>
+                </HStack>
+              </VStack>
+
+              {/* Validation preview */}
+              <VStack w="$full" alignItems="start" spacing="$2">
+                <Heading size="lg">
+                  {t("manage.muxer.validation_title")}
+                </Heading>
+                <Show when={validating()}>
+                  <Text fontSize="$sm" color="$neutral11" aria-live="polite">
+                    {t("manage.muxer.validating")}
+                  </Text>
+                </Show>
+                <Show when={validationError()}>
+                  <Text fontSize="$sm" color="$danger11" role="alert">
+                    {validationError()}
+                  </Text>
+                </Show>
+                <Show when={validation()}>
+                  {(result) => (
+                    <VStack w="$full" alignItems="start" spacing="$1">
+                      <HStack spacing="$2" flexWrap="wrap">
+                        <Show
+                          when={result().valid}
+                          fallback={
+                            <Badge colorScheme="danger">
+                              {t("manage.muxer.validation_invalid")}
+                            </Badge>
+                          }
+                        >
+                          <Badge colorScheme="success">
+                            {t("manage.muxer.validation_valid")}
+                          </Badge>
+                        </Show>
+                        <Show when={result().generated_video_track}>
+                          <Badge colorScheme="warning">
+                            {t("manage.muxer.generated_video")}
+                          </Badge>
+                        </Show>
+                        <Show when={result().output?.conflict}>
+                          <Badge colorScheme="warning">
+                            {t("manage.muxer.output_conflict")}
+                          </Badge>
+                        </Show>
+                      </HStack>
+                      <Show when={result().output}>
+                        {(output) => (
+                          <VStack alignItems="start" spacing="$1">
+                            <Text
+                              fontSize="$sm"
+                              fontFamily="$mono"
+                              css={{ wordBreak: "break-all" }}
+                            >
+                              {t("manage.muxer.output_preview", {
+                                path: output().path,
+                              })}
+                            </Text>
+                            <For each={output().streams}>
+                              {(stream) => (
+                                <Text
+                                  fontSize="$xs"
+                                  color="$neutral11"
+                                  fontFamily="$mono"
+                                  css={{ wordBreak: "break-all" }}
+                                >
+                                  {[
+                                    stream.kind,
+                                    stream.codec,
+                                    stream.mode,
+                                    stream.language,
+                                    stream.source_path,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </Text>
+                              )}
+                            </For>
+                          </VStack>
+                        )}
+                      </Show>
+                      <For each={result().errors}>
+                        {(issue) => (
+                          <Text fontSize="$sm" color="$danger11" role="alert">
+                            {[issue.field, issue.code, issue.message]
+                              .filter(Boolean)
+                              .join(": ")}
+                          </Text>
+                        )}
+                      </For>
+                      <For each={result().warnings}>
+                        {(warning) => (
+                          <Text fontSize="$sm" color="$warning11">
+                            {[warning.code, warning.message]
+                              .filter(Boolean)
+                              .join(": ")}
+                          </Text>
+                        )}
+                      </For>
+                    </VStack>
+                  )}
+                </Show>
+              </VStack>
+
+              {/* Submit */}
+              <Show when={submitError()}>
+                <Text fontSize="$sm" color="$danger11" role="alert">
+                  {submitError()}
+                </Text>
+              </Show>
+              <Button
+                colorScheme="accent"
+                loading={submitting()}
+                disabled={!canSubmitManual()}
+                onClick={() => void submitManual()}
+              >
+                {submitting()
+                  ? t("manage.muxer.submitting")
+                  : t("manage.muxer.submit")}
+              </Button>
+              <Show when={submittedJob()}>
+                {(submitted) => (
+                  <VStack w="$full" alignItems="start" spacing="$2">
+                    <HStack spacing="$2" flexWrap="wrap" alignItems="center">
+                      <Text fontSize="$sm" fontWeight="bold">
+                        {t("manage.muxer.submitted_job", {
+                          jobId: submitted().job.id,
+                        })}
+                      </Text>
+                      <Show when={submitted().deduplicated}>
+                        <Badge colorScheme="info">
+                          {t("manage.muxer.submitted_deduplicated")}
+                        </Badge>
+                      </Show>
+                    </HStack>
+                    <Button
+                      size="sm"
+                      colorScheme="accent"
+                      onClick={() => to("/@manage/tasks/muxer-tasks")}
+                    >
+                      {t("manage.muxer.view_muxer_tasks")}
+                    </Button>
+                  </VStack>
+                )}
+              </Show>
+            </VStack>
+          </Show>
+
+          <Show when={tab() === "batch"}>
+            <VStack {...cardProps}>
+              <VStack w="$full" alignItems="start" spacing="$2">
+                <Text fontWeight="bold">
+                  {t("manage.muxer.batch.source_folder")}
+                </Text>
+                <FolderPicker
+                  id="muxer-batch-source"
+                  value={batchSrcDir()}
+                  onChange={onBatchSrcChange}
+                  placeholder={t("global.choose_or_input_path")}
+                />
+              </VStack>
+
+              <HStack spacing="$2" flexWrap="wrap" alignItems="center">
+                <Button
+                  colorScheme="accent"
+                  loading={scanning()}
+                  disabled={scanning() || !batchSrcDir().trim()}
+                  onClick={() => void scanBatch()}
+                >
+                  {scanning()
+                    ? t("manage.muxer.batch.scanning")
+                    : t("manage.muxer.batch.scan")}
+                </Button>
+                <Show when={scanResp()}>
+                  {(scan) => (
+                    <HStack spacing="$2" flexWrap="wrap">
+                      <Text fontSize="$sm" color="$neutral11">
+                        {t("manage.muxer.batch.scanned_files", {
+                          count: scan().scanned_files,
+                        })}
+                      </Text>
+                      <Text fontSize="$sm" color="$neutral11">
+                        {t("manage.muxer.batch.ignored_count", {
+                          count: scan().ignored_count,
+                        })}
+                      </Text>
+                      <Show when={scan().truncated}>
+                        <Badge colorScheme="warning">
+                          {t("manage.muxer.batch.truncated")}
+                        </Badge>
+                      </Show>
+                    </HStack>
+                  )}
+                </Show>
+              </HStack>
+              <Show when={scanError()}>
+                <Text fontSize="$sm" color="$danger11" role="alert">
+                  {scanError()}
+                </Text>
+              </Show>
+
+              <Show when={batchSameDir()}>
+                <Box
+                  w="$full"
+                  p="$3"
+                  rounded="$md"
+                  bgColor="$danger3"
+                  color="$danger11"
+                >
+                  <Text fontSize="$sm" fontWeight="bold" role="alert">
+                    {t("manage.muxer.batch.same_dir_error")}
+                  </Text>
+                </Box>
+              </Show>
+
+              <Show when={scanResp()}>
+                {(scan) => (
+                  <VStack w="$full" alignItems="start" spacing="$3">
+                    <HStack spacing="$2" flexWrap="wrap" alignItems="center">
+                      <Heading size="lg">
+                        {t("manage.muxer.batch.groups")}
+                      </Heading>
+                      <Text fontSize="$sm" color="$neutral11">
+                        {t("manage.muxer.batch.selected_count", {
+                          count: selectedBases().length,
+                        })}
+                      </Text>
+                    </HStack>
+                    <Show
+                      when={scan().groups.length > 0}
+                      fallback={
+                        <Text color="$neutral11">
+                          {t("manage.muxer.batch.no_groups")}
+                        </Text>
+                      }
+                    >
+                      <VStack w="$full" alignItems="stretch" spacing="$2">
+                        <For each={scan().groups}>
+                          {(group) => {
+                            const validationFor = () =>
+                              batchValidation()?.results.find(
+                                (result) => result.base === group.base,
+                              )
+                            return (
+                              <Box
+                                w="$full"
+                                p="$3"
+                                borderWidth="1px"
+                                borderColor="$neutral4"
+                                rounded="$lg"
+                              >
+                                <VStack
+                                  w="$full"
+                                  alignItems="start"
+                                  spacing="$2"
+                                >
+                                  <HStack
+                                    w="$full"
+                                    spacing="$2"
+                                    alignItems="center"
+                                    flexWrap="wrap"
+                                  >
+                                    <Checkbox
+                                      aria-label={group.base}
+                                      checked={selectedBases().includes(
+                                        group.base,
+                                      )}
+                                      disabled={group.blocked}
+                                      onChange={(e) =>
+                                        toggleBase(
+                                          group.base,
+                                          e.currentTarget.checked,
+                                        )
+                                      }
+                                    />
+                                    <VStack
+                                      flex="1"
+                                      minW="0"
+                                      alignItems="start"
+                                      spacing="0"
+                                    >
+                                      <Text fontSize="$sm" fontWeight="bold">
+                                        {baseDisplayName(group.video.path)}
+                                      </Text>
+                                      <Text
+                                        fontSize="$xs"
+                                        color="$neutral11"
+                                        fontFamily="$mono"
+                                        css={{ wordBreak: "break-all" }}
+                                      >
+                                        {group.video.path} ·{" "}
+                                        {getFileSize(group.video.size)}
+                                      </Text>
+                                    </VStack>
+                                    <Show when={group.blocked}>
+                                      <Badge colorScheme="danger">
+                                        {t("manage.muxer.batch.blocked")}
+                                      </Badge>
+                                    </Show>
+                                  </HStack>
+                                  <Show when={group.sidecars.length > 0}>
+                                    <HStack spacing="$1" flexWrap="wrap">
+                                      <For each={group.sidecars}>
+                                        {(sidecar) => (
+                                          <Badge colorScheme="info">
+                                            {[
+                                              sidecar.kind,
+                                              sidecar.language,
+                                              sidecar.name,
+                                            ]
+                                              .filter(Boolean)
+                                              .join(" · ")}
+                                          </Badge>
+                                        )}
+                                      </For>
+                                    </HStack>
+                                  </Show>
+                                  <For each={group.warnings}>
+                                    {(warning) => (
+                                      <Text fontSize="$xs" color="$warning11">
+                                        {[warning.code, warning.message]
+                                          .filter(Boolean)
+                                          .join(": ")}
+                                      </Text>
+                                    )}
+                                  </For>
+                                  <For each={group.block_reasons}>
+                                    {(reason) => (
+                                      <Text fontSize="$xs" color="$danger11">
+                                        {reason}
+                                      </Text>
+                                    )}
+                                  </For>
+                                  <Show when={validationFor()}>
+                                    {(result) => (
+                                      <VStack alignItems="start" spacing="$1">
+                                        <HStack spacing="$2" flexWrap="wrap">
+                                          <Show
+                                            when={result().valid}
+                                            fallback={
+                                              <Badge colorScheme="danger">
+                                                {t(
+                                                  "manage.muxer.batch.invalid",
+                                                )}
+                                              </Badge>
+                                            }
+                                          >
+                                            <Badge colorScheme="success">
+                                              {t("manage.muxer.batch.valid")}
+                                            </Badge>
+                                          </Show>
+                                          <Show
+                                            when={result().output?.conflict}
+                                          >
+                                            <Badge colorScheme="warning">
+                                              {t(
+                                                "manage.muxer.batch.output_conflict",
+                                              )}
+                                            </Badge>
+                                          </Show>
+                                          <Text
+                                            fontSize="$xs"
+                                            color="$neutral11"
+                                          >
+                                            {t(
+                                              "manage.muxer.batch.sidecar_count",
+                                              {
+                                                count: result().sidecar_count,
+                                              },
+                                            )}
+                                          </Text>
+                                        </HStack>
+                                        <Show when={result().output}>
+                                          {(output) => (
+                                            <Text
+                                              fontSize="$xs"
+                                              color="$neutral11"
+                                              fontFamily="$mono"
+                                              css={{
+                                                wordBreak: "break-all",
+                                              }}
+                                            >
+                                              {output().path}
+                                            </Text>
+                                          )}
+                                        </Show>
+                                        <Show when={result().error}>
+                                          <Text
+                                            fontSize="$xs"
+                                            color="$danger11"
+                                          >
+                                            {[
+                                              result().error_code,
+                                              result().error,
+                                            ]
+                                              .filter(Boolean)
+                                              .join(": ")}
+                                          </Text>
+                                        </Show>
+                                        <For each={result().warnings}>
+                                          {(warning) => (
+                                            <Text
+                                              fontSize="$xs"
+                                              color="$warning11"
+                                            >
+                                              {[warning.code, warning.message]
+                                                .filter(Boolean)
+                                                .join(": ")}
+                                            </Text>
+                                          )}
+                                        </For>
+                                      </VStack>
+                                    )}
+                                  </Show>
+                                </VStack>
+                              </Box>
+                            )
+                          }}
+                        </For>
+                      </VStack>
+                    </Show>
+
+                    <Show when={scan().unmatched.length > 0}>
+                      <VStack w="$full" alignItems="start" spacing="$1">
+                        <Heading size="lg">
+                          {t("manage.muxer.batch.unmatched")}
+                        </Heading>
+                        <For each={scan().unmatched}>
+                          {(item) => (
+                            <VStack alignItems="start" spacing="0">
+                              <Text
+                                fontSize="$sm"
+                                fontFamily="$mono"
+                                css={{ wordBreak: "break-all" }}
+                              >
+                                {item.path}
+                              </Text>
+                              <Text fontSize="$xs" color="$danger11">
+                                {[item.reason, item.message]
+                                  .filter(Boolean)
+                                  .join(": ")}
+                              </Text>
+                            </VStack>
+                          )}
+                        </For>
+                      </VStack>
+                    </Show>
+                  </VStack>
+                )}
+              </Show>
+
+              <VStack w="$full" alignItems="start" spacing="$2">
+                <Text fontWeight="bold">
+                  {t("manage.muxer.batch.destination_folder")}
+                </Text>
+                <FolderPicker
+                  id="muxer-batch-destination"
+                  value={batchDstDir()}
+                  onChange={onBatchDstChange}
+                  placeholder={t("global.choose_or_input_path")}
+                />
+                <Show when={!batchDstDir().trim()}>
+                  <Text fontSize="$xs" color="$warning11">
+                    {t("manage.muxer.destination_required")}
+                  </Text>
+                </Show>
+              </VStack>
+
+              <HStack spacing="$4" flexWrap="wrap">
+                <Checkbox
+                  checked={batchOverwrite()}
+                  onChange={(e) => setBatchOverwrite(e.currentTarget.checked)}
+                >
+                  {t("manage.muxer.overwrite")}
+                </Checkbox>
+                <Checkbox
+                  checked={batchDeleteSource()}
+                  onChange={(e) =>
+                    setBatchDeleteSource(e.currentTarget.checked)
+                  }
+                >
+                  {t("manage.muxer.delete_source")}
+                </Checkbox>
+              </HStack>
+
+              <Show when={batchValidationError()}>
+                <Text fontSize="$sm" color="$danger11" role="alert">
+                  {batchValidationError()}
+                </Text>
+              </Show>
+              <Show when={batchSubmitError()}>
+                <Text fontSize="$sm" color="$danger11" role="alert">
+                  {batchSubmitError()}
+                </Text>
+              </Show>
+
+              <HStack spacing="$2" flexWrap="wrap" alignItems="center">
+                <Button
+                  colorScheme="neutral"
+                  variant="outline"
+                  loading={validatingBatch()}
+                  disabled={!canValidateBatch()}
+                  onClick={() => void validateBatch()}
+                >
+                  {validatingBatch()
+                    ? t("manage.muxer.batch.validating")
+                    : t("manage.muxer.batch.validate")}
+                </Button>
+                <Button
+                  colorScheme="accent"
+                  loading={submittingBatch()}
+                  disabled={!canSubmitBatch()}
+                  onClick={() => void submitBatch()}
+                >
+                  {submittingBatch()
+                    ? t("manage.muxer.batch.submitting")
+                    : t("manage.muxer.batch.submit")}
+                </Button>
+              </HStack>
+
+              <Show when={batchResult()}>
+                {(result) => (
+                  <VStack w="$full" alignItems="start" spacing="$2">
+                    <Text fontSize="$sm" fontWeight="bold">
+                      {t("manage.muxer.batch.submit_success_summary", {
+                        queued: result().summary.queued,
+                        deduplicated: result().summary.deduplicated,
+                        rejected: result().summary.rejected,
+                      })}
+                    </Text>
+                    <Button
+                      size="sm"
+                      colorScheme="accent"
+                      onClick={() => to("/@manage/tasks/muxer-tasks")}
+                    >
+                      {t("manage.muxer.view_muxer_tasks")}
+                    </Button>
+                    <BatchResultsTable
+                      results={result().results}
+                      badgeLabel={batchResultBadge}
+                      badgeColor={batchStatusColor}
+                      jobLabel={t("manage.muxer.batch.job_id")}
+                    />
+                  </VStack>
+                )}
+              </Show>
+              <Show when={batchErrorResults()}>
+                {(results) => (
+                  <BatchResultsTable
+                    results={results()}
+                    badgeLabel={batchResultBadge}
+                    badgeColor={batchStatusColor}
+                    jobLabel={t("manage.muxer.batch.job_id")}
+                  />
+                )}
+              </Show>
+            </VStack>
+          </Show>
+        </VStack>
+      </Show>
+
+      <MediaFilePicker
+        opened={videoPickerOpen()}
+        onClose={() => setVideoPickerOpen(false)}
+        onSelect={onVideoSelected}
+        role="video"
+      />
+      <MediaFilePicker
+        opened={audioPickerOpen()}
+        onClose={() => setAudioPickerOpen(false)}
+        onSelect={onAudiosSelected}
+        role="audio"
+        multiple
+      />
+      <MediaFilePicker
+        opened={subtitlePickerOpen()}
+        onClose={() => setSubtitlePickerOpen(false)}
+        onSelect={onSubtitlesSelected}
+        role="subtitle"
+        multiple
+      />
+    </VStack>
+  )
+}
+
+const BatchResultsTable = (props: {
+  results: MediaBatchJobResult[]
+  badgeLabel: (status: string) => string
+  badgeColor: (status: string) => "success" | "info" | "danger" | "neutral"
+  jobLabel: string
+}) => (
+  <VStack w="$full" alignItems="stretch" spacing="$1">
+    <For each={props.results}>
+      {(result) => (
+        <HStack spacing="$2" alignItems="center" flexWrap="wrap">
+          <Badge colorScheme={props.badgeColor(result.status)}>
+            {props.badgeLabel(result.status)}
+          </Badge>
+          <Text
+            flex="1"
+            minW="12rem"
+            fontSize="$sm"
+            fontFamily="$mono"
+            css={{ wordBreak: "break-all" }}
+          >
+            {result.base}
+          </Text>
+          <Show when={result.job_id}>
+            <Text fontSize="$xs" color="$neutral11">
+              {props.jobLabel}: {result.job_id}
+            </Text>
+          </Show>
+          <Show when={result.error}>
+            <Text fontSize="$xs" color="$danger11">
+              {[result.error_code, result.error].filter(Boolean).join(": ")}
+            </Text>
+          </Show>
+        </HStack>
+      )}
+    </For>
+  </VStack>
+)
+
+export default Muxer
