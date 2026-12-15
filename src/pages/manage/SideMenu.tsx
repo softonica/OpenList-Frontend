@@ -30,7 +30,8 @@ const SideMenuItem = (props: SideMenuItemProps) => {
     if (props.when && !props.when()) return false
     if (props.backend && !props.backend.includes(getBackendKind())) return false
     if (!UserMethods.is_admin(me())) {
-      if (props.role === undefined) return false
+      if (props.role === undefined || props.role === UserRole.ADMIN)
+        return false
       else if (props.role === UserRole.GENERAL && !UserMethods.is_general(me()))
         return false
     }

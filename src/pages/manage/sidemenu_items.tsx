@@ -17,6 +17,9 @@ import {
   BsArrowLeftRight,
   BsGraphUp,
   BsHddStack,
+  BsFilm,
+  BsSoundwave,
+  BsListTask,
 } from "solid-icons/bs"
 import { FiLogIn } from "solid-icons/fi"
 import { SiMetabase } from "solid-icons/si"
@@ -156,6 +159,24 @@ export const side_menu_items: SideMenuItem[] = [
         when: () => getSettingBool("encode_enabled"),
         component: lazy(() => import("./tasks/Encode")),
       },
+      {
+        title: "manage.sidemenu.muxer_tasks",
+        icon: BsListTask,
+        to: "/@manage/tasks/muxer-tasks",
+        role: UserRole.ADMIN,
+        backend: ["go"],
+        when: () => getSettingBool("media_tools_enabled"),
+        component: lazy(() => import("./tasks/MuxerTasks")),
+      },
+      {
+        title: "manage.sidemenu.demuxer_tasks",
+        icon: BsListTask,
+        to: "/@manage/tasks/demuxer-tasks",
+        role: UserRole.ADMIN,
+        backend: ["go"],
+        when: () => getSettingBool("media_tools_enabled"),
+        component: lazy(() => import("./tasks/DemuxerTasks")),
+      },
       // {
       //   title: "manage.sidemenu.aria2",
       //   icon: BsCloudArrowDownFill,
@@ -213,6 +234,24 @@ export const side_menu_items: SideMenuItem[] = [
     backend: ["go"],
     when: () => getSettingBool("encode_enabled"),
     component: lazy(() => import("./tasks/EncodeBatch")),
+  },
+  {
+    title: "manage.sidemenu.muxer",
+    icon: BsFilm,
+    to: "/@manage/tasks/muxer",
+    role: UserRole.ADMIN,
+    backend: ["go"],
+    when: () => getSettingBool("media_tools_enabled"),
+    component: lazy(() => import("./tasks/Muxer")),
+  },
+  {
+    title: "manage.sidemenu.demuxer",
+    icon: BsSoundwave,
+    to: "/@manage/tasks/demuxer",
+    role: UserRole.ADMIN,
+    backend: ["go"],
+    when: () => getSettingBool("media_tools_enabled"),
+    component: lazy(() => import("./tasks/Demuxer")),
   },
   {
     title: "manage.sidemenu.users",

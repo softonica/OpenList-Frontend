@@ -8,6 +8,37 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Added
 
+- **Tool admin Muxer & Demuxer media** — halaman compose **Muxer**
+  (`/@manage/tasks/muxer`, mode Manual per-track dan Batch Scan per-folder)
+  dan **Demuxer** (`/@manage/tasks/demuxer`, ekstrak semua stream) untuk
+  menggabungkan/memisahkan file media yang sudah ada di OpenList (Batch
+  Scan dan Demuxer murni stream copy tanpa re-encode), lengkap dengan
+  pemilih file media, probe stream, linimasa track (trim/delay subtitle),
+  validasi server (termasuk konflik output dan video latar hitam otomatis
+  untuk mux tanpa video), serta halaman tugas **Muxer Tasks** dan
+  **Demuxer Tasks** (`/@manage/tasks/muxer-tasks`,
+  `/@manage/tasks/demuxer-tasks`) untuk memantau antrean, membatalkan job
+  aktif, dan coba ulang/hapus/bersihkan riwayat. Keempat halaman adalah
+  menu admin (`role ADMIN`, backend `go`) yang hanya tampil bila setting
+  `media_tools_enabled` aktif, dan rutenya dijaga guard `MustAdmin` (akses
+  URL langsung oleh non-admin ditolak, termasuk perbaikan `SideMenu` agar
+  item ber-role ADMIN tidak terlihat non-admin). Setting media baru
+  (`media_tools_enabled`, `media_temp_path`, `media_max_concurrent`,
+  `media_max_queue`, `media_max_active_jobs`, `media_job_timeout_min`,
+  `media_max_input_gb`, `media_min_free_gb`, `media_max_tracks`,
+  `media_max_batch_files`, `media_max_batch_groups`) tampil di
+  **Settings → Encode** dengan label/tips EN/ID; fitur **nonaktif secara
+  default** sampai admin mengaktifkan `media_tools_enabled`. Implementasi:
+  `src/pages/manage/tasks/Muxer.tsx`, `src/pages/manage/tasks/Demuxer.tsx`,
+  `src/pages/manage/tasks/MediaTasks.tsx` (+ `MuxerTasks.tsx` /
+  `DemuxerTasks.tsx`), `src/pages/manage/tasks/MediaJobCard.tsx`,
+  `src/pages/manage/tasks/MediaTrackTimeline.tsx`,
+  `src/components/MediaFilePicker.tsx`, `src/pages/manage/sidemenu_items.tsx`,
+  `src/pages/manage/SideMenu.tsx`, `src/pages/manage/routes.tsx`,
+  `src/lang/en/manage.json`, `src/lang/en/settings.json` (lokasi lain
+  digenerate via Crowdin; salinan lokal `src/lang/id/` diperbarui dengan
+  kunci yang sama).
+
 - **Label setting ukuran font subtitle** - key i18n `encode_default_font_size` dan tips-nya ditambahkan ke `src/lang/en/settings.json` agar setting admin baru tampil sebagai "Default subtitle font size" (bukan fallback nama key) lengkap dengan penjelasan rentang 16–96 dan nilai 0. Implementasi: `src/lang/en/settings.json`.
 
 - **Kontrol AV1 + NVENC di Encode Batch dan warning fallback** - halaman Encode Batch kini memuat capability server dari `GET /api/fs/encode/capabilities`: opsi codec AV1 hanya muncul bila ffmpeg punya `libsvtav1`/`av1_nvenc`, opsi encoder Auto/CPU/GPU (NVENC) mengikuti allowlist admin dan hasil smoke test GPU, input kualitas berganti antara CRF (CPU) dan CQ (NVENC, default 30), serta preset menampilkan hint hasil mapping (`medium → p5`). Kartu job menampilkan encoder ter-resolve beserta penanda `(fallback)`, dan halaman Encode Jobs memunculkan satu toast warning per job saat fallback GPU ke CPU terjadi. Implementasi: `src/types/encode.ts`, `src/types/encodeWatcher.ts`, `src/pages/manage/tasks/EncodeBatch.tsx`, `src/pages/manage/tasks/EncodeJobCard.tsx`, `src/pages/manage/tasks/Encode.tsx`, `src/lang/en/manage.json`.

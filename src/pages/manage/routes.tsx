@@ -81,7 +81,14 @@ const Placeholder = (props: { title: string; to: string }) => {
  */
 const withAdminGuard = (to: string, component: Component) => {
   // 站点设置与媒体库后台都只对管理员开放；其余页面（个人资料 / 2FA 等）保持原样
-  if (!to.startsWith("/media") && !to.startsWith("/settings")) return component
+  // /tasks/muxer* 与 /tasks/demuxer*（Muxer/Demuxer 及其任务页）同样只对管理员开放
+  if (
+    !to.startsWith("/media") &&
+    !to.startsWith("/settings") &&
+    !to.startsWith("/tasks/muxer") &&
+    !to.startsWith("/tasks/demuxer")
+  )
+    return component
   return () => (
     <MustAdmin>
       <Dynamic component={component} />
