@@ -21,6 +21,7 @@ import {
   onMount,
   Show,
 } from "solid-js"
+import { createStore, produce } from "solid-js/store"
 import { FolderPicker, MediaFilePicker, SelectWrapper } from "~/components"
 import { useManageTitle, useRouter, useT } from "~/hooks"
 import type {
@@ -185,25 +186,70 @@ const parseNullableNumber = (raw: string): number | null => {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-const parseNumberOr = (raw: string, fallback: number): number => {
+type NumericParse =
+  { kind: "empty" } | { kind: "invalid" } | { kind: "number"; value: number }
+
+const parseNumericText = (raw: string): NumericParse => {
   const value = raw.trim()
-  if (!value) return fallback
+  if (!value) return { kind: "empty" }
   const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : fallback
+  return Number.isFinite(parsed)
+    ? { kind: "number", value: parsed }
+    : { kind: "invalid" }
 }
 
-const moveInList = <T extends { id: string }>(
-  list: T[],
-  id: string,
-  dir: -1 | 1,
-): T[] => {
-  const index = list.findIndex((item) => item.id === id)
-  const target = index + dir
-  if (index < 0 || target < 0 || target >= list.length) return list
-  const next = [...list]
-  const [moved] = next.splice(index, 1)
-  next.splice(target, 0, moved)
-  return next
+interface NumericInputProps {
+  id: string
+  value: number | null
+  onValue: (value: number | null) => void
+  min?: string
+  step?: string
+  // When set, an empty field is considered in sync with this value (used by
+  // the subtitle delay, where empty means 0) so clearing the field does not
+  // immediately rewrite it to "0" under the caret.
+  emptyAsValue?: number
+}
+
+// Numeric input that keeps the user's in-progress text locally and only
+// commits parseable values, so intermediate states like "1.", "-", or ""
+// stay editable instead of being rewritten by the controlled value.
+const NumericInput = (props: NumericInputProps) => {
+  const [text, setText] = createSignal(
+    props.value === null ? "" : String(props.value),
+  )
+  createEffect(
+    on(
+      () => props.value,
+      (value) => {
+        const parsed = parseNumericText(text())
+        if (parsed.kind === "invalid") return
+        if (parsed.kind === "number" && parsed.value === value) return
+        if (
+          parsed.kind === "empty" &&
+          (value === null || value === props.emptyAsValue)
+        ) {
+          return
+        }
+        setText(value === null ? "" : String(value))
+      },
+    ),
+  )
+  return (
+    <Input
+      id={props.id}
+      type="number"
+      min={props.min}
+      step={props.step}
+      value={text()}
+      onInput={(e) => {
+        const raw = e.currentTarget.value
+        setText(raw)
+        const parsed = parseNumericText(raw)
+        if (parsed.kind === "number") props.onValue(parsed.value)
+        else if (parsed.kind === "empty") props.onValue(null)
+      }}
+    />
+  )
 }
 
 const Muxer = () => {
@@ -220,9 +266,18 @@ const Muxer = () => {
   const [tab, setTab] = createSignal<"manual" | "batch">("manual")
 
   // --- Manual state ---
-  const [videoDraft, setVideoDraft] = createSignal<VideoDraft | null>(null)
-  const [audios, setAudios] = createSignal<AudioDraft[]>([])
-  const [subtitles, setSubtitles] = createSignal<SubtitleDraft[]>([])
+  // Drafts live in Solid stores and are mutated in place via `produce`, so
+  // each draft keeps a stable identity across field edits. That keeps the
+  // <For> editor rows (keyed by reference) mounted while typing instead of
+  // disposing/recreating the row DOM (and its focused <Input>) per keystroke.
+  const [videoState, setVideoState] = createStore<{ draft: VideoDraft | null }>(
+    { draft: null },
+  )
+  const videoDraft = () => videoState.draft
+  const [audiosStore, setAudios] = createStore<AudioDraft[]>([])
+  const audios = () => audiosStore
+  const [subtitlesStore, setSubtitles] = createStore<SubtitleDraft[]>([])
+  const subtitles = () => subtitlesStore
 
   const [videoPickerOpen, setVideoPickerOpen] = createSignal(false)
   const [audioPickerOpen, setAudioPickerOpen] = createSignal(false)
@@ -284,16 +339,57 @@ const Muxer = () => {
     }
   })
 
-  // --- Draft patch helpers ---
+  // --- Draft patch helpers (in-place store mutations; identity-stable) ---
   const patchVideo = (patch: Partial<VideoDraft>) =>
-    setVideoDraft((prev) => (prev ? { ...prev, ...patch } : prev))
+    setVideoState(
+      produce((state) => {
+        if (state.draft) Object.assign(state.draft, patch)
+      }),
+    )
   const patchAudio = (id: string, patch: Partial<AudioDraft>) =>
-    setAudios((prev) =>
-      prev.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)),
+    setAudios(
+      produce((drafts) => {
+        const draft = drafts.find((candidate) => candidate.id === id)
+        if (draft) Object.assign(draft, patch)
+      }),
     )
   const patchSubtitle = (id: string, patch: Partial<SubtitleDraft>) =>
-    setSubtitles((prev) =>
-      prev.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)),
+    setSubtitles(
+      produce((drafts) => {
+        const draft = drafts.find((candidate) => candidate.id === id)
+        if (draft) Object.assign(draft, patch)
+      }),
+    )
+
+  const moveDraft = <T extends { id: string }>(
+    list: T[],
+    id: string,
+    dir: -1 | 1,
+  ) => {
+    const index = list.findIndex((item) => item.id === id)
+    const target = index + dir
+    if (index < 0 || target < 0 || target >= list.length) return
+    const [moved] = list.splice(index, 1)
+    list.splice(target, 0, moved)
+  }
+
+  const moveAudio = (id: string, dir: -1 | 1) =>
+    setAudios(produce((drafts) => moveDraft(drafts, id, dir)))
+  const moveSubtitle = (id: string, dir: -1 | 1) =>
+    setSubtitles(produce((drafts) => moveDraft(drafts, id, dir)))
+  const removeAudio = (id: string) =>
+    setAudios(
+      produce((drafts) => {
+        const index = drafts.findIndex((draft) => draft.id === id)
+        if (index >= 0) drafts.splice(index, 1)
+      }),
+    )
+  const removeSubtitle = (id: string) =>
+    setSubtitles(
+      produce((drafts) => {
+        const index = drafts.findIndex((draft) => draft.id === id)
+        if (index >= 0) drafts.splice(index, 1)
+      }),
     )
 
   const loadTrackProbe = async (kind: TrackKind, id: string, path: string) => {
@@ -318,47 +414,43 @@ const Muxer = () => {
           ? t("manage.muxer.manual.no_matching_stream")
           : undefined
       if (kind === "video") {
-        setVideoDraft((prev) =>
-          prev && prev.id === id
-            ? {
-                ...prev,
-                probe,
-                loading: false,
-                error,
-                streamIndex,
-                language: prev.language || first?.language || "",
-              }
-            : prev,
+        setVideoState(
+          produce((state) => {
+            if (state.draft && state.draft.id === id) {
+              state.draft.probe = probe
+              state.draft.loading = false
+              state.draft.error = error
+              state.draft.streamIndex = streamIndex
+              state.draft.language =
+                state.draft.language || first?.language || ""
+            }
+          }),
         )
       } else if (kind === "audio") {
-        setAudios((prev) =>
-          prev.map((draft) =>
-            draft.id === id
-              ? {
-                  ...draft,
-                  probe,
-                  loading: false,
-                  error,
-                  streamIndex,
-                  language: draft.language || first?.language || "",
-                }
-              : draft,
-          ),
+        setAudios(
+          produce((drafts) => {
+            const draft = drafts.find((candidate) => candidate.id === id)
+            if (draft) {
+              draft.probe = probe
+              draft.loading = false
+              draft.error = error
+              draft.streamIndex = streamIndex
+              draft.language = draft.language || first?.language || ""
+            }
+          }),
         )
       } else {
-        setSubtitles((prev) =>
-          prev.map((draft) =>
-            draft.id === id
-              ? {
-                  ...draft,
-                  probe,
-                  loading: false,
-                  error,
-                  streamIndex,
-                  language: draft.language || first?.language || "",
-                }
-              : draft,
-          ),
+        setSubtitles(
+          produce((drafts) => {
+            const draft = drafts.find((candidate) => candidate.id === id)
+            if (draft) {
+              draft.probe = probe
+              draft.loading = false
+              draft.error = error
+              draft.streamIndex = streamIndex
+              draft.language = draft.language || first?.language || ""
+            }
+          }),
         )
       }
     } catch (e) {
@@ -384,7 +476,11 @@ const Muxer = () => {
       language: "",
       title: "",
     }
-    setVideoDraft(draft)
+    setVideoState(
+      produce((state) => {
+        state.draft = draft
+      }),
+    )
     void loadTrackProbe("video", draft.id, path)
   }
 
@@ -404,7 +500,11 @@ const Muxer = () => {
       isDefault: false,
     }))
     if (drafts.length === 0) return
-    setAudios((prev) => [...prev, ...drafts])
+    setAudios(
+      produce((list) => {
+        list.push(...drafts)
+      }),
+    )
     drafts.forEach(
       (draft) => void loadTrackProbe("audio", draft.id, draft.sourcePath),
     )
@@ -425,54 +525,53 @@ const Muxer = () => {
       forced: false,
     }))
     if (drafts.length === 0) return
-    setSubtitles((prev) => [...prev, ...drafts])
+    setSubtitles(
+      produce((list) => {
+        list.push(...drafts)
+      }),
+    )
     drafts.forEach(
       (draft) => void loadTrackProbe("subtitle", draft.id, draft.sourcePath),
     )
   }
 
-  const applyCommonTrim = () => {
-    const start = parseNullableNumber(commonTrimStart())
-    const end = parseNullableNumber(commonTrimEnd())
-    setVideoDraft((prev) =>
-      prev ? { ...prev, trimStartSec: start, trimEndSec: end } : prev,
+  const setAllTrims = (start: number | null, end: number | null) => {
+    setVideoState(
+      produce((state) => {
+        if (state.draft) {
+          state.draft.trimStartSec = start
+          state.draft.trimEndSec = end
+        }
+      }),
     )
-    setAudios((prev) =>
-      prev.map((draft) => ({
-        ...draft,
-        trimStartSec: start,
-        trimEndSec: end,
-      })),
+    setAudios(
+      produce((drafts) => {
+        drafts.forEach((draft) => {
+          draft.trimStartSec = start
+          draft.trimEndSec = end
+        })
+      }),
     )
-    setSubtitles((prev) =>
-      prev.map((draft) => ({
-        ...draft,
-        trimStartSec: start,
-        trimEndSec: end,
-      })),
+    setSubtitles(
+      produce((drafts) => {
+        drafts.forEach((draft) => {
+          draft.trimStartSec = start
+          draft.trimEndSec = end
+        })
+      }),
     )
   }
+
+  const applyCommonTrim = () =>
+    setAllTrims(
+      parseNullableNumber(commonTrimStart()),
+      parseNullableNumber(commonTrimEnd()),
+    )
 
   const clearCommonTrim = () => {
     setCommonTrimStart("")
     setCommonTrimEnd("")
-    setVideoDraft((prev) =>
-      prev ? { ...prev, trimStartSec: null, trimEndSec: null } : prev,
-    )
-    setAudios((prev) =>
-      prev.map((draft) => ({
-        ...draft,
-        trimStartSec: null,
-        trimEndSec: null,
-      })),
-    )
-    setSubtitles((prev) =>
-      prev.map((draft) => ({
-        ...draft,
-        trimStartSec: null,
-        trimEndSec: null,
-      })),
-    )
+    setAllTrims(null, null)
   }
 
   const suggestedDstName = createMemo(() => {
@@ -905,34 +1004,24 @@ const Muxer = () => {
         <FormLabel for={`muxer-${draft.id}-trim-start`}>
           {t("manage.muxer.trim_start")}
         </FormLabel>
-        <Input
+        <NumericInput
           id={`muxer-${draft.id}-trim-start`}
-          type="number"
           min="0"
           step="0.1"
-          value={draft.trimStartSec === null ? "" : String(draft.trimStartSec)}
-          onInput={(e) =>
-            onPatch({
-              trimStartSec: parseNullableNumber(e.currentTarget.value),
-            })
-          }
+          value={draft.trimStartSec}
+          onValue={(value) => onPatch({ trimStartSec: value })}
         />
       </FormControl>
       <FormControl w="9rem">
         <FormLabel for={`muxer-${draft.id}-trim-end`}>
           {t("manage.muxer.trim_end")}
         </FormLabel>
-        <Input
+        <NumericInput
           id={`muxer-${draft.id}-trim-end`}
-          type="number"
           min="0"
           step="0.1"
-          value={draft.trimEndSec === null ? "" : String(draft.trimEndSec)}
-          onInput={(e) =>
-            onPatch({
-              trimEndSec: parseNullableNumber(e.currentTarget.value),
-            })
-          }
+          value={draft.trimEndSec}
+          onValue={(value) => onPatch({ trimEndSec: value })}
         />
       </FormControl>
     </HStack>
@@ -1110,7 +1199,13 @@ const Muxer = () => {
                       size="sm"
                       colorScheme="danger"
                       variant="outline"
-                      onClick={() => setVideoDraft(null)}
+                      onClick={() =>
+                        setVideoState(
+                          produce((state) => {
+                            state.draft = null
+                          }),
+                        )
+                      }
                     >
                       {t("manage.muxer.manual.remove_video")}
                     </Button>
@@ -1249,10 +1344,7 @@ const Muxer = () => {
                                 {draft.sourcePath}
                               </Text>
                               {moveButtons(
-                                (dir) =>
-                                  setAudios((prev) =>
-                                    moveInList(prev, draft.id, dir),
-                                  ),
+                                (dir) => moveAudio(draft.id, dir),
                                 audios().length < 2,
                               )}
                               <Button
@@ -1262,13 +1354,7 @@ const Muxer = () => {
                                 aria-label={t(
                                   "manage.muxer.manual.remove_track",
                                 )}
-                                onClick={() =>
-                                  setAudios((prev) =>
-                                    prev.filter(
-                                      (candidate) => candidate.id !== draft.id,
-                                    ),
-                                  )
-                                }
+                                onClick={() => removeAudio(draft.id)}
                               >
                                 {t("manage.muxer.manual.remove_track")}
                               </Button>
@@ -1422,10 +1508,7 @@ const Muxer = () => {
                                 {draft.sourcePath}
                               </Text>
                               {moveButtons(
-                                (dir) =>
-                                  setSubtitles((prev) =>
-                                    moveInList(prev, draft.id, dir),
-                                  ),
+                                (dir) => moveSubtitle(draft.id, dir),
                                 subtitles().length < 2,
                               )}
                               <Button
@@ -1435,13 +1518,7 @@ const Muxer = () => {
                                 aria-label={t(
                                   "manage.muxer.manual.remove_track",
                                 )}
-                                onClick={() =>
-                                  setSubtitles((prev) =>
-                                    prev.filter(
-                                      (candidate) => candidate.id !== draft.id,
-                                    ),
-                                  )
-                                }
+                                onClick={() => removeSubtitle(draft.id)}
                               >
                                 {t("manage.muxer.manual.remove_track")}
                               </Button>
@@ -1457,17 +1534,14 @@ const Muxer = () => {
                               <FormLabel for={`muxer-${draft.id}-delay`}>
                                 {t("manage.muxer.delay_ms")}
                               </FormLabel>
-                              <Input
+                              <NumericInput
                                 id={`muxer-${draft.id}-delay`}
-                                type="number"
                                 step="1"
-                                value={String(draft.delayMs)}
-                                onInput={(e) =>
+                                emptyAsValue={0}
+                                value={draft.delayMs}
+                                onValue={(value) =>
                                   patchSubtitle(draft.id, {
-                                    delayMs: parseNumberOr(
-                                      e.currentTarget.value,
-                                      0,
-                                    ),
+                                    delayMs: value ?? 0,
                                   })
                                 }
                               />
