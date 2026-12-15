@@ -25,7 +25,7 @@ export interface PaginatorProps {
   total: number
   defaultPageSize?: number
   maxShowPage?: number
-  setResetCallback?: (callback: () => void) => void
+  setResetCallback?: (callback: (page?: number) => void) => void
 }
 export const Paginator = (props: PaginatorProps) => {
   const merged = mergeProps(
@@ -41,8 +41,8 @@ export const Paginator = (props: PaginatorProps) => {
     pageSize: merged.defaultPageSize,
     current: merged.defaultCurrent,
   })
-  merged.setResetCallback?.(() => {
-    setStore("current", merged.defaultCurrent)
+  merged.setResetCallback?.((page?: number) => {
+    setStore("current", Math.max(1, Math.floor(page ?? merged.defaultCurrent)))
   })
   const pages = createMemo(() => {
     return Math.ceil(merged.total / store.pageSize)

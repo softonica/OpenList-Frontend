@@ -811,6 +811,18 @@ const Muxer = () => {
     setBatchSubmitError(undefined)
   }
 
+  const maxBatchGroups = () => {
+    const limit = capabilities()?.limits?.max_batch_groups
+    return typeof limit === "number" && Number.isFinite(limit) && limit > 0
+      ? Math.floor(limit)
+      : 200
+  }
+
+  const cappedBases = (bases: string[]) => bases.slice(0, maxBatchGroups())
+
+  const nonBlockedBases = (resp: MediaScanResponse) =>
+    resp.groups.filter((group) => !group.blocked).map((group) => group.base)
+
   const scanBatch = async () => {
     const srcDir = batchSrcDir().trim()
     if (!srcDir || scanning()) return
@@ -825,11 +837,7 @@ const Muxer = () => {
       const resp = await scanMuxFolder(srcDir)
       if (resp.code === 200 || resp.code === 202) {
         setScanResp(resp.data)
-        setSelectedBases(
-          resp.data.groups
-            .filter((group) => !group.blocked)
-            .map((group) => group.base),
-        )
+        setSelectedBases(cappedBases(nonBlockedBases(resp.data)))
       } else {
         setScanResp(null)
         const message = formatRespError(resp)
@@ -847,18 +855,28 @@ const Muxer = () => {
   }
 
   const toggleBase = (base: string, checked: boolean) =>
-    setSelectedBases((prev) =>
-      checked
-        ? prev.includes(base)
-          ? prev
-          : [...prev, base]
-        : prev.filter((candidate) => candidate !== base),
-    )
+    setSelectedBases((prev) => {
+      if (!checked) {
+        return prev.filter((candidate) => candidate !== base)
+      }
+      if (prev.includes(base) || prev.length >= maxBatchGroups()) {
+        return prev
+      }
+      return [...prev, base]
+    })
+
+  const selectAllBases = () => {
+    const resp = scanResp()
+    if (!resp) return
+    setSelectedBases(cappedBases(nonBlockedBases(resp)))
+  }
+
+  const clearSelectedBases = () => setSelectedBases([])
 
   const buildBatchRequest = (): MediaBatchMuxRequest => ({
     src_dir: batchSrcDir().trim(),
     dst_dir: batchDstDir().trim(),
-    bases: [...selectedBases()],
+    bases: cappedBases([...selectedBases()]),
     overwrite: batchOverwrite(),
     delete_source: batchDeleteSource(),
   })
@@ -866,6 +884,7 @@ const Muxer = () => {
   const canValidateBatch = () =>
     batchDstDir().trim() !== "" &&
     selectedBases().length > 0 &&
+    selectedBases().length <= maxBatchGroups() &&
     !batchSameDir() &&
     !validatingBatch() &&
     !submittingBatch()
@@ -873,6 +892,7 @@ const Muxer = () => {
   const canSubmitBatch = () =>
     batchDstDir().trim() !== "" &&
     selectedBases().length > 0 &&
+    selectedBases().length <= maxBatchGroups() &&
     !batchSameDir() &&
     !validatingBatch() &&
     !submittingBatch()
@@ -1985,7 +2005,44 @@ const Muxer = () => {
                           count: selectedBases().length,
                         })}
                       </Text>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        colorScheme="neutral"
+                        aria-label={t("manage.muxer.batch.select_all")}
+                        disabled={
+                          scan().groups.filter((group) => !group.blocked)
+                            .length === 0
+                        }
+                        onClick={selectAllBases}
+                      >
+                        {t("manage.muxer.batch.select_all")}
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        colorScheme="neutral"
+                        aria-label={t("manage.muxer.batch.select_none")}
+                        disabled={selectedBases().length === 0}
+                        onClick={clearSelectedBases}
+                      >
+                        {t("manage.muxer.batch.select_none")}
+                      </Button>
                     </HStack>
+                    <Show
+                      when={
+                        scan().groups.filter((group) => !group.blocked).length >
+                        maxBatchGroups()
+                      }
+                    >
+                      <Text fontSize="$xs" color="$warning11">
+                        {t("manage.muxer.batch.selection_capped", {
+                          max: maxBatchGroups(),
+                          total: scan().groups.filter((group) => !group.blocked)
+                            .length,
+                        })}
+                      </Text>
+                    </Show>
                     <Show
                       when={scan().groups.length > 0}
                       fallback={
@@ -2025,7 +2082,14 @@ const Muxer = () => {
                                       checked={selectedBases().includes(
                                         group.base,
                                       )}
-                                      disabled={group.blocked}
+                                      disabled={
+                                        group.blocked ||
+                                        (!selectedBases().includes(
+                                          group.base,
+                                        ) &&
+                                          selectedBases().length >=
+                                            maxBatchGroups())
+                                      }
                                       onChange={(e) =>
                                         toggleBase(
                                           group.base,

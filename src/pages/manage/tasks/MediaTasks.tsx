@@ -29,6 +29,7 @@ import {
   Show,
   untrack,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { Paginator, SelectWrapper } from "~/components"
 import { useManageTitle, useT } from "~/hooks"
 import type {
@@ -98,8 +99,17 @@ const baseName = (path: string) => {
 }
 
 const jobName = (job: MediaJobSummary) => {
-  const fromSource = baseName(job.source_path || jobOutputPath(job))
-  return fromSource !== "—" ? fromSource : mediaOutputName(job)
+  // The server sorts `name` by dst_name, so the Name column displays the
+  // destination name first to stay consistent with the sorted order; fall
+  // back to the output path basename, then the source basename.
+  if (job.dst_name) {
+    return job.dst_name
+  }
+  const fromOutput = mediaOutputName(job)
+  if (fromOutput !== "—") {
+    return fromOutput
+  }
+  return baseName(job.source_path || jobOutputPath(job))
 }
 
 const formatLocal = (value?: string | null) => {
@@ -202,12 +212,32 @@ export default function MediaTasks(props: MediaTasksProps) {
       : "manage.sidemenu.demuxer_tasks",
   )
 
-  const [activeJobs, setActiveJobs] = createSignal<MediaJobSummary[]>([])
-  const [historyJobs, setHistoryJobs] = createSignal<MediaJobSummary[]>([])
+  // Jobs live in id-keyed stores reconciled in place on every poll, with
+  // separate order lists. `<For>` over the stable id strings therefore
+  // keeps each row/card (and its local state, e.g. an open Cancel confirm
+  // modal or a focused control) mounted across polls while store updates
+  // still refresh the displayed fields — the same pattern as Encode.tsx.
+  const [activeJobsById, setActiveJobsById] = createStore<
+    Record<string, MediaJobSummary>
+  >({})
+  const [activeOrder, setActiveOrder] = createSignal<string[]>([])
+  const [historyJobsById, setHistoryJobsById] = createStore<
+    Record<string, MediaJobSummary>
+  >({})
+  const [historyOrder, setHistoryOrder] = createSignal<string[]>([])
+  const activeJobs = () =>
+    activeOrder()
+      .map((id) => activeJobsById[id])
+      .filter((job): job is MediaJobSummary => job !== undefined)
+  const historyJobs = () =>
+    historyOrder()
+      .map((id) => historyJobsById[id])
+      .filter((job): job is MediaJobSummary => job !== undefined)
   const [historyTotal, setHistoryTotal] = createSignal(0)
   const [overview, setOverview] = createSignal<MediaOverview | null>(null)
   const [initialLoading, setInitialLoading] = createSignal(true)
-  const [refreshLoading, setRefreshLoading] = createSignal(false)
+  // Only manual Refresh clicks spin the button; polls must not.
+  const [manualRefreshLoading, setManualRefreshLoading] = createSignal(false)
   const [loadError, setLoadError] = createSignal("")
 
   const [selected, setSelected] = createSignal<Set<string>>(new Set())
@@ -234,18 +264,15 @@ export default function MediaTasks(props: MediaTasksProps) {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = createSignal(false)
   const [clearConfirmOpen, setClearConfirmOpen] = createSignal(false)
 
-  let resetPaginator: (() => void) | undefined
+  let resetPaginator: ((page?: number) => void) | undefined
 
   let refreshing = false
+  let pendingRefresh = false
+  let pendingManualRefresh = false
   let disposed = false
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
 
-  const refresh = async (): Promise<void> => {
-    if (refreshing || disposed) {
-      return
-    }
-    refreshing = true
-    setRefreshLoading(true)
+  const fetchJobs = async (): Promise<void> => {
     try {
       const snapshot = untrack(() => ({
         status: statusFilter(),
@@ -282,24 +309,40 @@ export default function MediaTasks(props: MediaTasksProps) {
       let fetchedHistoryTotal = 0
 
       if (activeResp.code === 200) {
-        activeItems = activeResp.data?.items ?? []
-        setActiveJobs(activeItems)
-        if (activeResp.data?.overview) {
-          setOverview(activeResp.data.overview)
+        const items = activeResp.data?.items ?? []
+        activeItems = items
+        const nextActive: Record<string, MediaJobSummary> = {}
+        for (const job of items) {
+          nextActive[job.id] = job
         }
+        batch(() => {
+          setActiveJobsById(reconcile(nextActive))
+          setActiveOrder(items.map((job) => job.id))
+          if (activeResp.data?.overview) {
+            setOverview(activeResp.data.overview)
+          }
+        })
         ok = true
       } else {
         errorMessage = activeResp.message
       }
 
       if (historyResp.code === 200) {
-        historyItems = historyResp.data?.items ?? []
-        fetchedHistoryTotal = historyResp.data?.total ?? historyItems.length
-        setHistoryJobs(historyItems)
-        setHistoryTotal(fetchedHistoryTotal)
-        if (!activeItems && historyResp.data?.overview) {
-          setOverview(historyResp.data.overview)
+        const items = historyResp.data?.items ?? []
+        historyItems = items
+        fetchedHistoryTotal = historyResp.data?.total ?? items.length
+        const nextHistory: Record<string, MediaJobSummary> = {}
+        for (const job of items) {
+          nextHistory[job.id] = job
         }
+        batch(() => {
+          setHistoryJobsById(reconcile(nextHistory))
+          setHistoryOrder(items.map((job) => job.id))
+          setHistoryTotal(fetchedHistoryTotal)
+          if (!activeItems && historyResp.data?.overview) {
+            setOverview(historyResp.data.overview)
+          }
+        })
         ok = true
       } else if (!errorMessage) {
         errorMessage = historyResp.message
@@ -331,6 +374,7 @@ export default function MediaTasks(props: MediaTasksProps) {
       )
       if (historyItems && snapshot.page > pages) {
         setPage(pages)
+        resetPaginator?.(pages)
       }
     } catch (err) {
       setLoadError(
@@ -339,9 +383,46 @@ export default function MediaTasks(props: MediaTasksProps) {
           : t("manage.media_tasks.load_failed"),
       )
     } finally {
-      refreshing = false
-      setRefreshLoading(false)
       setInitialLoading(false)
+    }
+  }
+
+  // Queue at most one trailing refresh while a fetch is in flight instead
+  // of dropping the request, so the latest poll/filter/page state is never
+  // lost. Manual clicks also drive the button spinner (and only those).
+  const refresh = async (manual = false): Promise<void> => {
+    if (disposed) {
+      return
+    }
+    if (manual) {
+      setManualRefreshLoading(true)
+    }
+    if (refreshing) {
+      pendingRefresh = true
+      if (manual) {
+        pendingManualRefresh = true
+      }
+      return
+    }
+    refreshing = true
+    try {
+      for (;;) {
+        const wasManual = pendingManualRefresh
+        pendingRefresh = false
+        pendingManualRefresh = false
+        await fetchJobs()
+        if (disposed || !pendingRefresh) {
+          break
+        }
+        if (!wasManual && !pendingManualRefresh) {
+          setManualRefreshLoading(false)
+        }
+      }
+    } finally {
+      refreshing = false
+      if (!pendingRefresh) {
+        setManualRefreshLoading(false)
+      }
     }
   }
 
@@ -743,13 +824,18 @@ export default function MediaTasks(props: MediaTasksProps) {
             }
           >
             <VStack w="$full" alignItems="stretch" spacing="$3">
-              <For each={activeJobs()}>
-                {(job) => (
+              <For each={activeOrder()}>
+                {(id) => (
                   <MediaJobCard
-                    job={job}
-                    expanded={activeExpanded().has(job.id)}
-                    onToggleExpanded={() => toggleActiveExpanded(job.id)}
-                    onCancel={() => void handleCancel(job)}
+                    job={activeJobsById[id]}
+                    expanded={activeExpanded().has(id)}
+                    onToggleExpanded={() => toggleActiveExpanded(id)}
+                    onCancel={() => {
+                      const job = activeJobsById[id]
+                      if (job) {
+                        void handleCancel(job)
+                      }
+                    }}
                   />
                 )}
               </For>
@@ -764,8 +850,8 @@ export default function MediaTasks(props: MediaTasksProps) {
         <HStack gap="$2" flexWrap="wrap" alignItems="center">
           <Button
             colorScheme="accent"
-            loading={refreshLoading()}
-            onClick={() => void refresh()}
+            loading={manualRefreshLoading()}
+            onClick={() => void refresh(true)}
           >
             {t("global.refresh")}
           </Button>
@@ -928,8 +1014,12 @@ export default function MediaTasks(props: MediaTasksProps) {
               </Text>
             }
           >
-            <For each={historyJobs()}>
-              {(job) => {
+            <For each={historyOrder()}>
+              {(id) => {
+                // `reconcile` keeps this store object's identity stable
+                // across polls, so the row (and its expanded/selection
+                // state) survives while the fields below update in place.
+                const job = historyJobsById[id]
                 const destination = () =>
                   jobOutputPath(job) || job.dst_dir || "—"
                 const timeValue = () =>
@@ -963,7 +1053,7 @@ export default function MediaTasks(props: MediaTasksProps) {
                         <Text
                           w="$full"
                           fontWeight="$medium"
-                          title={job.source_path || destination()}
+                          title={destination() || job.source_path}
                           {...cellProps}
                         >
                           {jobName(job)}

@@ -168,6 +168,11 @@ export const MediaFilePicker = (props: MediaFilePickerProps) => {
 
   const navigate = (path: string) => {
     const target = normalizeDirPath(path)
+    // In single-select mode the selection must not invisibly survive into
+    // another folder; multiple mode intentionally keeps cross-folder picks.
+    if (!props.multiple) {
+      setSelected([])
+    }
     setCurrentPath(target)
     setPathInput(target)
     void load(target)
@@ -441,24 +446,22 @@ export const MediaFilePicker = (props: MediaFilePickerProps) => {
                     count: validSelected().length,
                   })}
                 </Text>
-                <Show when={props.multiple}>
-                  <Box w="$full" css={{ maxHeight: "96px", overflowY: "auto" }}>
-                    <VStack alignItems="flex-start" spacing="0">
-                      <For each={validSelected()}>
-                        {(path) => (
-                          <Text
-                            fontSize="$xs"
-                            fontFamily="$mono"
-                            color="$neutral11"
-                            css={{ wordBreak: "break-all" }}
-                          >
-                            {path}
-                          </Text>
-                        )}
-                      </For>
-                    </VStack>
-                  </Box>
-                </Show>
+                <Box w="$full" css={{ maxHeight: "96px", overflowY: "auto" }}>
+                  <VStack alignItems="flex-start" spacing="0">
+                    <For each={validSelected()}>
+                      {(path) => (
+                        <Text
+                          fontSize="$xs"
+                          fontFamily="$mono"
+                          color="$neutral11"
+                          css={{ wordBreak: "break-all" }}
+                        >
+                          {path}
+                        </Text>
+                      )}
+                    </For>
+                  </VStack>
+                </Box>
               </VStack>
             </Show>
           </VStack>

@@ -163,9 +163,20 @@ const Demuxer = () => {
     }
   }
 
+  const clearProbeTimer = () => {
+    if (probeTimer !== undefined) {
+      clearTimeout(probeTimer)
+      probeTimer = undefined
+    }
+  }
+
   const onSourceSelected = (paths: string[]) => {
     const path = paths[0]
     if (!path) return
+    // Invalidate any pending/in-flight probe for the previous source so a
+    // late response cannot overwrite the new source's probe/plan.
+    clearProbeTimer()
+    probeSeq++
     setSourcePath(path)
     setSubmittedJob(null)
     setSubmitError(undefined)
@@ -179,10 +190,10 @@ const Demuxer = () => {
     setSubmitError(undefined)
     const src = sourcePath()
     if (!src) return
-    if (probeTimer !== undefined) {
-      clearTimeout(probeTimer)
-      probeTimer = undefined
-    }
+    // Invalidate an in-flight probe for the old destination immediately;
+    // the debounced re-probe below issues a fresh sequence number.
+    probeSeq++
+    clearProbeTimer()
     setProbing(true)
     probeTimer = setTimeout(() => {
       void loadProbe(src, value)
@@ -194,6 +205,7 @@ const Demuxer = () => {
     if (!sourcePath() || !dstDir().trim()) return false
     if (probing() || submitting()) return false
     if (!currentPlan) return false
+    if ((currentPlan.outputs ?? []).length === 0) return false
     if (unsupported().length > 0) return false
     if (currentPlan.conflict && !overwrite()) return false
     if (!currentPlan.atomic_publish_supported) return false
@@ -616,7 +628,13 @@ const Demuxer = () => {
               </Text>
             </Box>
           </Show>
-          <Show when={plan() && !plan()?.atomic_publish_supported}>
+          <Show
+            when={
+              dstDir().trim() !== "" &&
+              plan() &&
+              !plan()?.atomic_publish_supported
+            }
+          >
             <Box
               w="$full"
               p="$3"

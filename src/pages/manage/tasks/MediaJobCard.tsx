@@ -28,6 +28,7 @@ import {
   formatBytes,
   formatPercent,
   isActiveMediaStatus,
+  mediaOutputName,
   outputPath as jobOutputPath,
   phaseLabelKey,
   progressIsIndeterminate,
@@ -144,8 +145,17 @@ export default function MediaJobCard(props: MediaJobCardProps) {
       ? t("manage.media_tasks.progress_indeterminate")
       : formatPercent(props.job.progress)
 
-  const titleText = () =>
-    baseName(props.job.source_path || jobOutputPath(props.job))
+  const titleText = () => {
+    // Match the task list Name column: dst_name first, then the output
+    // basename, and only then the source basename.
+    if (props.job.dst_name) {
+      return props.job.dst_name
+    }
+    const fromOutput = mediaOutputName(props.job)
+    return fromOutput !== "—"
+      ? fromOutput
+      : baseName(props.job.source_path || jobOutputPath(props.job))
+  }
 
   const destinationText = () =>
     jobOutputPath(props.job) || props.job.dst_dir || "—"
@@ -209,7 +219,7 @@ export default function MediaJobCard(props: MediaJobCardProps) {
           <Text
             w="$full"
             fontWeight="$semibold"
-            title={props.job.source_path}
+            title={destinationText()}
             css={ellipsis}
           >
             {titleText()}
