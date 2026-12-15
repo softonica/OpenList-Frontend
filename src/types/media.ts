@@ -209,3 +209,377 @@ export const mediaTypeLabels: Record<MediaType, string> = {
   image: "图片",
   book: "书籍",
 }
+
+// --- Media muxer/demuxer admin types (mirror server internal/mediajob JSON) ---
+
+export type MediaKind = "mux" | "demux"
+export type MediaMode = "manual" | "batch" | "demux"
+export type MediaStatus =
+  | "pending"
+  | "downloading"
+  | "processing"
+  | "uploading"
+  | "done"
+  | "failed"
+  | "cancelled"
+export type MediaPhase =
+  | "queued"
+  | "downloading"
+  | "probing"
+  | "muxing"
+  | "demuxing"
+  | "verifying"
+  | "uploading"
+  | "publishing"
+
+export interface MediaWarning {
+  code: string
+  message: string
+  field?: string
+}
+
+export interface MediaOutputFile {
+  path: string
+  kind: string
+  codec?: string
+  stream_index?: number
+  language?: string
+  size?: number
+  container?: string
+  name?: string
+}
+
+export interface MediaSourceOutcome {
+  path: string
+  outcome: string
+}
+
+export interface MediaStreamInfo {
+  index: number
+  kind: string
+  codec: string
+  codec_long?: string
+  profile?: string
+  width?: number
+  height?: number
+  fps?: number
+  pix_fmt?: string
+  channels?: number
+  channel_layout?: string
+  sample_rate?: number
+  duration_sec?: number
+  bit_rate?: number
+  attached_pic?: boolean
+  language?: string
+  title?: string
+  default?: boolean
+  forced?: boolean
+  extractable: boolean
+  not_extractable_reason?: string
+}
+
+export interface MediaSkippedStream {
+  index: number
+  kind: string
+  codec: string
+  reason: string
+}
+
+export interface MediaProbeResponse {
+  path: string
+  name: string
+  size: number
+  format_name?: string
+  duration_sec?: number
+  bit_rate?: number
+  streams: MediaStreamInfo[]
+  skipped_streams?: MediaSkippedStream[]
+}
+
+export interface MediaLimits {
+  max_tracks: number
+  max_batch_files: number
+  max_batch_groups: number
+  max_input_gb: number
+  min_free_gb: number
+  max_concurrent: number
+  max_active_jobs: number
+  max_queue: number
+}
+
+export interface MediaCapabilities {
+  enabled: boolean
+  available: boolean
+  reason: string
+  ffmpeg_version: string
+  ffprobe_version: string
+  encoders: Record<string, boolean>
+  containers: string[]
+  limits: MediaLimits
+}
+
+export interface MediaScannedFile {
+  path: string
+  name: string
+  size: number
+}
+
+export interface MediaScanSidecar {
+  path: string
+  name: string
+  kind: string
+  language: string
+  language_raw: string
+  ext: string
+}
+
+export interface MediaScanGroup {
+  base: string
+  video: MediaScannedFile
+  sidecars: MediaScanSidecar[]
+  blocked: boolean
+  block_reasons: string[]
+  warnings: MediaWarning[]
+}
+
+export interface MediaUnmatchedItem {
+  path: string
+  name: string
+  reason: string
+  message: string
+}
+
+export interface MediaScanResponse {
+  src_dir: string
+  truncated: boolean
+  scanned_files: number
+  ignored_count: number
+  groups: MediaScanGroup[]
+  unmatched: MediaUnmatchedItem[]
+}
+
+export interface MediaVideoTrack {
+  source_path: string
+  stream_index: number
+  trim_start_sec?: number | null
+  trim_end_sec?: number | null
+  mode?: string
+  quality?: string
+  language?: string
+  title?: string
+}
+
+export interface MediaAudioTrack {
+  source_path: string
+  stream_index: number
+  trim_start_sec?: number | null
+  trim_end_sec?: number | null
+  mode?: string
+  codec?: string
+  bitrate_kbps?: number
+  language?: string
+  title?: string
+  default?: boolean
+}
+
+export interface MediaSubtitleTrack {
+  source_path: string
+  stream_index: number
+  trim_start_sec?: number | null
+  trim_end_sec?: number | null
+  delay_ms?: number
+  language?: string
+  title?: string
+  default?: boolean
+  forced?: boolean
+}
+
+export interface MediaManualMuxRequest {
+  video?: MediaVideoTrack | null
+  audios: MediaAudioTrack[]
+  subtitles?: MediaSubtitleTrack[]
+  container?: string
+  dst_dir: string
+  dst_name?: string
+  overwrite?: boolean
+  delete_source?: boolean
+}
+
+export interface MediaBatchMuxRequest {
+  src_dir: string
+  dst_dir: string
+  bases: string[]
+  overwrite?: boolean
+  delete_source?: boolean
+}
+
+export interface MediaDemuxRequest {
+  src_path: string
+  dst_dir: string
+  overwrite?: boolean
+  delete_source?: boolean
+}
+
+export interface MediaValidationIssue {
+  code: string
+  field?: string
+  message: string
+}
+
+export interface MediaOutputPreviewStream {
+  kind: string
+  source_path?: string
+  mode?: string
+  codec?: string
+  language?: string
+}
+
+export interface MediaOutputPreview {
+  path: string
+  container: string
+  conflict: boolean
+  streams: MediaOutputPreviewStream[]
+}
+
+export interface MediaManualValidationResponse {
+  valid: boolean
+  errors: MediaValidationIssue[]
+  warnings: MediaWarning[]
+  generated_video_track: boolean
+  output?: MediaOutputPreview
+}
+
+export interface MediaBatchOutputPreview {
+  path: string
+  conflict: boolean
+}
+
+export interface MediaBatchValidateResult {
+  base: string
+  valid: boolean
+  error_code: string
+  error: string
+  warnings: MediaWarning[]
+  sidecar_count: number
+  output?: MediaBatchOutputPreview
+}
+
+export interface MediaBatchValidateResponse {
+  src_dir: string
+  dst_dir: string
+  results: MediaBatchValidateResult[]
+}
+
+export interface MediaBatchJobResult {
+  base: string
+  status: string
+  job_id: string
+  error_code: string
+  error: string
+}
+
+export interface MediaBatchSubmitSummary {
+  queued: number
+  deduplicated: number
+  rejected: number
+}
+
+export interface MediaBatchSubmitData {
+  results: MediaBatchJobResult[]
+  summary: MediaBatchSubmitSummary
+}
+
+export interface MediaDemuxOutput {
+  stream_index: number
+  kind: string
+  codec: string
+  language?: string
+  name: string
+  path: string
+  container: string
+}
+
+export interface MediaUnsupportedStream {
+  stream_index: number
+  kind: string
+  codec: string
+  error_code: string
+  message: string
+}
+
+export interface MediaDemuxPlan {
+  target_name: string
+  target_dir: string
+  conflict: boolean
+  atomic_publish_supported: boolean
+  outputs: MediaDemuxOutput[]
+  unsupported_streams: MediaUnsupportedStream[]
+}
+
+export interface MediaDemuxProbeResponse extends MediaProbeResponse {
+  demux_plan?: MediaDemuxPlan
+}
+
+export interface MediaJobSummary {
+  id: string
+  kind: MediaKind
+  mode: MediaMode
+  status: MediaStatus
+  phase: MediaPhase
+  progress: number
+  owner_id: string
+  source_path: string
+  source_paths: string[]
+  dst_dir: string
+  dst_name: string
+  output_path: string
+  outputs: MediaOutputFile[]
+  warnings: MediaWarning[]
+  retry_of: string
+  error_code: string
+  error: string
+  source_outcomes: MediaSourceOutcome[]
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  updated_at: string
+}
+
+export interface MediaJobDetail extends MediaJobSummary {
+  request?: unknown
+}
+
+export interface MediaSubmitResponse {
+  job: MediaJobDetail
+  deduplicated: boolean
+}
+
+export interface MediaDeleteClearResponse {
+  deleted: number
+  errors: Record<string, string>
+}
+
+export interface MediaOverview {
+  capacity: number
+  counts: Partial<Record<MediaStatus, number>>
+  active_total: number
+}
+
+export interface MediaJobsResponse {
+  items: MediaJobSummary[]
+  page: number
+  page_size: number
+  total: number
+  overview: MediaOverview
+}
+
+export interface MediaJobsListParams {
+  kind?: MediaKind
+  status_group?: "active" | "finished" | "all"
+  status?: MediaStatus
+  q?: string
+  sort?: "created_at" | "started_at" | "finished_at" | "status" | "name"
+  order?: "asc" | "desc"
+  page?: number
+  page_size?: number
+}
