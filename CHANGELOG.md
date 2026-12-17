@@ -112,6 +112,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Changed
 
+- **Label setting path FFmpeg/FFprobe pindah ke Global** — key i18n `ffmpeg_path`/`ffprobe_path` (beserta tips default Linux `/usr/bin/ffmpeg` dan `/usr/bin/ffprobe`) menggantikan label `encode_ffmpeg_path`/`encode_ffprobe_path` dan `transcode_ffmpeg_path`/`transcode_ffprobe_path` yang sudah tidak dipakai, sejalan dengan penggabungan setting path ke grup Global. Implementasi: `src/lang/en/settings.json`.
+
 - **Menu Encode Batch pindah ke menu utama + menu encode disembunyikan saat fitur nonaktif** — item **Encode Batch** kini tampil sebagai menu utama tepat setelah grup **Tasks** (route tetap `/@manage/tasks/encode-batch`), dan baik **Encode Batch** maupun **Encode Jobs** disembunyikan bila `encode_enabled` bernilai `false`. `SideMenuItemProps` mendapat predikat opsional `when?: () => boolean` yang dievaluasi di `SideMenu`. Implementasi: `src/pages/manage/sidemenu_items.tsx`, `src/pages/manage/SideMenu.tsx`.
 
 - **Rekonsiliasi store dan guard bulk pause job encode** — daftar job encode
@@ -153,6 +155,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
   hanya dihapus setelah upload sukses; upload gagal → file tersimpan.
 
 ### Fixed
+
+- **Tombol Refresh Manage Storages memaksa refresh disk usage** — tombol Refresh di halaman Manage Storages kini memanggil `GET /admin/storage/list?refresh=true` sehingga angka disk usage (termasuk Terabox) langsung segar, sementara load awal tetap memakai cache. Implementasi: `src/pages/manage/storages/Storages.tsx`, `src/utils/storageList.ts`, `src/utils/storageList.test.ts`.
 
 - **Hapus item watcher selesai dari UI** — item watcher berstatus Done/Rejected kini dapat dihapus per item maupun dibersihkan sekaligus dari panel watcher di halaman Encode Batch, dengan konfirmasi untuk clear finished dan pembaruan daftar/status setelah sukses. Implementasi: `src/utils/request_encode_watcher.ts`, `src/pages/manage/tasks/EncodeBatch.tsx`, `src/lang/en/manage.json`.
 
