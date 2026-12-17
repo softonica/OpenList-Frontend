@@ -990,6 +990,17 @@
     "song_limit": "Song limit",
     "song_limit-tips": "only get 200 songs by default"
   },
+  "Nova Storage": {
+    "api_key": "API Key",
+    "api_key-tips": "Nova API key",
+    "remove_way": "Remove way",
+    "remove_ways": {
+      "delete": "Delete",
+      "trash": "Trash"
+    },
+    "root_folder_path": "Root folder path",
+    "root_folder_path-tips": "Nova API path, e.g. /me or /<directory ID>"
+  },
   "Onedrive": {
     "api_url_address": "Api url address",
     "chunk_size": "Chunk size",
@@ -1703,6 +1714,7 @@
       "alert": "This network disk may store your password in clear text. Please set your password carefully"
     },
     "NeteaseMusic": {},
+    "Nova Storage": {},
     "Onedrive": {},
     "Onedrive Sharelink": {},
     "OnedriveAPP": {},
@@ -1804,6 +1816,7 @@
     "Misskey": "Misskey",
     "MoPan": "MoPan",
     "NeteaseMusic": "NeteaseMusic",
+    "Nova Storage": "Nova Storage",
     "Onedrive": "Onedrive",
     "Onedrive Sharelink": "Onedrive Sharelink",
     "OnedriveAPP": "OnedriveAPP",

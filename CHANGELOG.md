@@ -8,6 +8,10 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Added
 
+- **Label form driver Nova Storage** — label bahasa Inggris untuk driver baru
+  **Nova Storage** di `src/lang/en/drivers.json`: API Key, Root folder path
+  (`/me` atau `/<directory ID>`), dan Remove way (opsi Delete/Trash).
+
 - **Tool admin Muxer & Demuxer media** — halaman compose **Muxer**
   (`/@manage/tasks/muxer`, mode Manual per-track dan Batch Scan per-folder)
   dan **Demuxer** (`/@manage/tasks/demuxer`, ekstrak semua stream) untuk
