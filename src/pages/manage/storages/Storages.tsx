@@ -24,6 +24,7 @@ import {
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { useFetch, useManageTitle, useRouter, useT } from "~/hooks"
 import { handleResp, notify, r } from "~/utils"
+import { storageListRequestConfig } from "~/utils/storageList"
 import { EmptyResp, PageResp, Resp, Storage } from "~/types"
 import { StorageGridItem, StorageListItem } from "./Storage"
 import { createStorageSignal } from "@solid-primitives/storage"
@@ -33,11 +34,16 @@ const Storages = () => {
   useManageTitle("manage.sidemenu.storages")
   const { to } = useRouter()
   const [getStoragesLoading, getStorages] = useFetch(
-    (): Promise<PageResp<Storage>> => r.get("/admin/storage/list"),
+    (refresh = false): Promise<PageResp<Storage>> =>
+      r.get("/admin/storage/list", storageListRequestConfig(refresh)),
   )
   const [storages, setStorages] = createSignal<Storage[]>([])
   const refresh = async () => {
     const resp = await getStorages()
+    handleResp(resp, (data) => setStorages(data.content))
+  }
+  const forceRefresh = async () => {
+    const resp = await getStorages(true)
     handleResp(resp, (data) => setStorages(data.content))
   }
   const [drivers, setDrivers] = createSignal<string[]>([])
@@ -80,7 +86,7 @@ const Storages = () => {
         <Button
           colorScheme="accent"
           loading={getStoragesLoading()}
-          onClick={refresh}
+          onClick={forceRefresh}
         >
           {t("global.refresh")}
         </Button>
