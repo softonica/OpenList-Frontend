@@ -8,6 +8,19 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Fixed
 
+- **Tugas aktif tampil paling atas secara konsisten di semua halaman task** —
+  urutan kini memakai rank status bersama (`sortActiveTasks` /
+  `sortActiveMediaJobs` / `orderActiveEncodeJobIds` di `src/utils/taskOrder.ts`
+  dan `src/utils/encodeFormat.ts`): job sedang berjalan (`encoding`,
+  `uploading`, `downloading`, `paused`) selalu di atas job yang menunggu
+  antrean (`pending`), sementara urutan di dalam rank yang sama tetap stabil.
+  Berlaku untuk Tasks (Copy/Move/Decompress/Offline Download/Upload/Seed),
+  Encode Jobs, dan Muxer/Demuxer Tasks. Implementasi:
+  `src/utils/taskOrder.ts`, `src/utils/encodeFormat.ts`,
+  `src/pages/manage/tasks/Tasks.tsx`, `Encode.tsx`, `EncodeBatch.tsx`,
+  `MediaTasks.tsx`, `src/utils/taskOrder.test.ts`,
+  `src/utils/encodeFormat.test.ts`.
+
 - **Encode Jobs tetap polling saat antrean kosong** — halaman `/@manage/tasks/encode`
   sebelumnya menghentikan polling otomatis ketika respons terakhir tidak punya
   job aktif (`pending`, `downloading`, `encoding`, `paused`, `uploading`), sehingga
@@ -19,6 +32,17 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
   `src/pages/manage/tasks/Encode.tsx`, `src/utils/encodeFormat.test.ts`.
 
 ### Added
+
+- **Tombol Retry untuk job Encode yang gagal/dibatalkan** — baris Finished di
+  halaman Encode Jobs kini menampilkan tombol **Retry** (hanya status `failed`
+  atau `cancelled`, dicek lewat helper `encodeRetryEligible`). Admin memanggil
+  `POST /api/admin/encode/retry`, pengguna biasa memanggil
+  `POST /api/fs/encode/retry`; setelah sukses daftar di-refresh sehingga job
+  baru tampil di Active sebagai `pending`, sementara job lama tetap tersimpan
+  sebagai riwayat. Pesan sukses/gagal memakai label i18n baru `retry`,
+  `retry_failed`, `retried`. Implementasi: `src/utils/encodeFormat.ts`,
+  `src/utils/encodeFormat.test.ts`, `src/pages/manage/tasks/Encode.tsx`,
+  `src/lang/en/manage.json`.
 
 - **Label form driver Nova Storage** — label bahasa Inggris untuk driver baru
   **Nova Storage** di `src/lang/en/drivers.json`: API Key, Root folder path

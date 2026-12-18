@@ -45,6 +45,11 @@ export function statusRank(status: EncodeStatus): number {
   return STATUS_RANK[status] ?? 5
 }
 
+// Failed and cancelled encode jobs can be retried from the Finished list.
+export function encodeRetryEligible(status: EncodeStatus): boolean {
+  return status === "failed" || status === "cancelled"
+}
+
 // The Encode Jobs page must keep polling even when its last response had no
 // active jobs. A batch submitted from another page creates pending jobs that
 // would otherwise stay invisible until a manual refresh.

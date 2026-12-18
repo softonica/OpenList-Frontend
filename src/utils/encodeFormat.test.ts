@@ -5,6 +5,7 @@ import type { EncodeJob } from "~/types/encode"
 // only permits through allowImportingTsExtensions; the test runs via node.
 import {
   encodePollDelay,
+  encodeRetryEligible,
   estimatedFinalBytes,
   formatClock,
   formatEta,
@@ -116,6 +117,21 @@ test("estimatedFinalBytes hides noisy estimate", () => {
 
 test("encodePollDelay keeps polling when there are no active jobs", () => {
   assert.equal(encodePollDelay(0) > 0, true)
+})
+
+test("encodeRetryEligible allows only failed and cancelled jobs", () => {
+  assert.equal(encodeRetryEligible("failed"), true)
+  assert.equal(encodeRetryEligible("cancelled"), true)
+  assert.equal(encodeRetryEligible("done"), false)
+  for (const status of [
+    "pending",
+    "downloading",
+    "encoding",
+    "paused",
+    "uploading",
+  ] as const) {
+    assert.equal(encodeRetryEligible(status), false, status)
+  }
 })
 
 test("encodePollDelay polls active jobs faster than an idle queue", () => {

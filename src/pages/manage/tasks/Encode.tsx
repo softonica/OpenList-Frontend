@@ -25,7 +25,11 @@ import type { EncodeJob, EncodeOverview, EncodeStatus } from "~/types/encode"
 import { UserMethods, formatDuration, PEmptyResp, PResp } from "~/types"
 import { handleResp, notify, r } from "~/utils"
 import { me } from "~/store"
-import { encodePollDelay, orderActiveEncodeJobIds } from "~/utils/encodeFormat"
+import {
+  encodePollDelay,
+  encodeRetryEligible,
+  orderActiveEncodeJobIds,
+} from "~/utils/encodeFormat"
 import EncodeJobCard from "./EncodeJobCard"
 import {
   darkPalette,
@@ -182,6 +186,8 @@ interface FinishedSectionProps {
   deleteSelectedLoading: () => boolean
   onDeleteOne: (id: string) => void
   deleteLoading: () => boolean
+  onRetryOne: (id: string) => void
+  retryLoading: () => boolean
   onClearFinished: () => void
   clearLoading: () => boolean
   adminControls?: boolean
@@ -419,6 +425,16 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
                         </Text>
                       </HStack>
                       <HStack spacing="6px" alignItems="center" flexShrink={0}>
+                        <Show when={encodeRetryEligible(job.status)}>
+                          <Button
+                            size="xs"
+                            colorScheme="accent"
+                            loading={props.retryLoading()}
+                            onClick={() => props.onRetryOne(job.id)}
+                          >
+                            {t("manage.encode_admin.retry")}
+                          </Button>
+                        </Show>
                         <Button
                           size="xs"
                           colorScheme="neutral"
@@ -781,6 +797,12 @@ const Encode = () => {
   const [, resumeJob] = useFetch((job_id: string): PEmptyResp =>
     r.post("/admin/encode/resume", { job_id }),
   )
+  const [retryLoading, retryJob] = useFetch(
+    (job_id: string): PResp<EncodeJob> =>
+      r.post(isAdmin() ? "/admin/encode/retry" : "/fs/encode/retry", {
+        job_id,
+      }),
+  )
   const [deleteLoading, deleteJobsFetch] = useFetch(
     (
       job_ids: string[],
@@ -1067,6 +1089,22 @@ const Encode = () => {
       return
     }
     void runBulk(pausedIds(), cancelJob, "manage.encode_admin.bulk_cancelled")
+  }
+
+  const retryOne = async (id: string) => {
+    const resp = await retryJob(id)
+    handleResp(
+      resp,
+      () => {
+        notify.success(t("manage.encode_admin.retried"))
+        void runRefresh()
+      },
+      (message) => {
+        notify.error(`${t("manage.encode_admin.retry_failed")}: ${message}`)
+      },
+      true,
+      false,
+    )
   }
 
   const deleteJobs = async (ids: string[]) => {
@@ -1454,6 +1492,8 @@ const Encode = () => {
           deleteSelectedLoading={() => !!deleteLoading()}
           onDeleteOne={(id) => void deleteJobs([id])}
           deleteLoading={() => !!deleteLoading()}
+          onRetryOne={(id) => void retryOne(id)}
+          retryLoading={() => !!retryLoading()}
           onClearFinished={() => void onClearFinished()}
           clearLoading={() => !!clearLoading()}
           adminControls={isAdmin()}
