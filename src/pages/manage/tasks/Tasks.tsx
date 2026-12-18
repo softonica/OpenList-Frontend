@@ -30,6 +30,7 @@ import {
   useTaskPalette,
 } from "./taskUi"
 import { me } from "~/store"
+import { sortActiveTasks } from "~/utils/taskOrder"
 
 export interface TaskNameAnalyzer {
   regex: RegExp
@@ -97,8 +98,8 @@ export const Tasks = (props: TasksProps) => {
         taskLocalMap[task.id] = task.local
       }
       setTasks(
-        data
-          ?.map((task) => {
+        sortActiveTasks(
+          data?.map((task) => {
             let prevFetchTime: number | undefined
             let prevProgress: number | undefined
             if (task.progress === curProgressMap[task.id]) {
@@ -119,8 +120,8 @@ export const Tasks = (props: TasksProps) => {
               prevProgress: prevProgress,
               local: taskLocal,
             }
-          })
-          .sort((a, b) => (a.name > b.name ? 1 : -1)) ?? [],
+          }) ?? [],
+        ),
       )
       const nextSignature = taskIdSignature(tasks())
       if (hasLoaded && nextSignature !== prevSignature) {

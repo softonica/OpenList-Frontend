@@ -40,6 +40,7 @@ import {
   standardizePath,
 } from "~/utils"
 import { password } from "~/store"
+import { sortWatcherItems } from "~/utils/taskOrder"
 import {
   darkPalette,
   taskCssVars,
@@ -476,7 +477,7 @@ const EncodeBatch = () => {
   const loadWatcherItems = async () => {
     const resp = await listEncodeWatcherItems({ page: 1, page_size: 20 })
     if (resp.code === 200) {
-      setWatcherItems(resp.data?.items ?? [])
+      setWatcherItems(sortWatcherItems(resp.data?.items ?? []))
     }
   }
 

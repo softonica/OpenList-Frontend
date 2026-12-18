@@ -25,7 +25,7 @@ import type { EncodeJob, EncodeOverview, EncodeStatus } from "~/types/encode"
 import { UserMethods, formatDuration, PEmptyResp, PResp } from "~/types"
 import { handleResp, notify, r } from "~/utils"
 import { me } from "~/store"
-import { orderJobIds, encodePollDelay } from "~/utils/encodeFormat"
+import { encodePollDelay, orderActiveEncodeJobIds } from "~/utils/encodeFormat"
 import EncodeJobCard from "./EncodeJobCard"
 import {
   darkPalette,
@@ -702,7 +702,7 @@ const Encode = () => {
           }
         }
         const active = incoming.filter((job) => isActive(job.status))
-        setOrder((prev) => orderJobIds(prev, active, "newest"))
+        setOrder((prev) => orderActiveEncodeJobIds(prev, active))
         setSelected((prev) => new Set([...prev].filter((id) => ids.has(id))))
         setExpanded((prev) => new Set([...prev].filter((id) => ids.has(id))))
         activeCount = active.length

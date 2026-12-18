@@ -108,6 +108,15 @@ export function orderJobIds(
   })
 }
 
+// Encode Jobs keeps currently processed jobs at the top; pending jobs follow
+// in queue order.
+export function orderActiveEncodeJobIds(
+  prevOrder: string[],
+  incoming: EncodeJob[],
+): string[] {
+  return orderJobIds(prevOrder, incoming, "active")
+}
+
 export function estimatedFinalBytes(encodeJob: EncodeJob): number | undefined {
   const outputBytes = encodeJob.output_bytes
   if (

@@ -8,6 +8,7 @@ import {
   estimatedFinalBytes,
   formatClock,
   formatEta,
+  orderActiveEncodeJobIds,
   orderJobIds,
   statusRank,
   // @ts-expect-error TS5097
@@ -72,6 +73,33 @@ test("orderJobIds moves job when rank changes", () => {
   assert.deepEqual(
     orderJobIds(["u", "p"], [u, { ...p, status: "encoding" }], "active"),
     ["p", "u"],
+  )
+})
+
+test("orderActiveEncodeJobIds puts active jobs above newer pending jobs", () => {
+  const paused = job({
+    id: "paused",
+    status: "paused",
+    created_at: "2026-01-01T00:00:00Z",
+  })
+  const encoding = job({
+    id: "encoding",
+    status: "encoding",
+    created_at: "2026-01-02T00:00:00Z",
+  })
+  const pendingOld = job({
+    id: "pending-old",
+    status: "pending",
+    created_at: "2026-01-03T00:00:00Z",
+  })
+  const pendingNew = job({
+    id: "pending-new",
+    status: "pending",
+    created_at: "2026-01-04T00:00:00Z",
+  })
+  assert.deepEqual(
+    orderActiveEncodeJobIds([], [pendingNew, paused, pendingOld, encoding]),
+    ["encoding", "paused", "pending-old", "pending-new"],
   )
 })
 

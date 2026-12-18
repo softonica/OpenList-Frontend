@@ -63,6 +63,7 @@ import {
   useTaskPalette,
 } from "./taskUi"
 import type { BadgeTone, Palette } from "./taskUi"
+import { sortActiveMediaJobs } from "~/utils/taskOrder"
 
 export interface MediaTasksProps {
   kind: MediaKind
@@ -321,7 +322,7 @@ export default function MediaTasks(props: MediaTasksProps) {
         }
         batch(() => {
           setActiveJobsById(reconcile(nextActive))
-          setActiveOrder(items.map((job) => job.id))
+          setActiveOrder(sortActiveMediaJobs(items).map((job) => job.id))
           if (activeResp.data?.overview) {
             setOverview(activeResp.data.overview)
           }
