@@ -1,23 +1,19 @@
 import {
-  Badge,
   Box,
   Button,
   Checkbox,
-  Flex,
-  Heading,
   HStack,
   Input,
   Modal,
   ModalBody,
-  ModalCloseButton,
   ModalContent,
   ModalFooter,
   ModalHeader,
   ModalOverlay,
-  Spacer,
   Text,
   VStack,
 } from "@hope-ui/solid"
+import type { SystemStyleObject } from "@hope-ui/solid"
 import {
   batch,
   createEffect,
@@ -30,12 +26,11 @@ import {
   untrack,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { Paginator, SelectWrapper } from "~/components"
+import { Paginator } from "~/components"
 import { useManageTitle, useT } from "~/hooks"
 import type {
   MediaJobSummary,
   MediaKind,
-  MediaJobsListParams,
   MediaOverview,
   MediaStatus,
 } from "~/types/media"
@@ -47,7 +42,6 @@ import {
   outputPath as jobOutputPath,
   phaseLabelKey,
   retryEligible,
-  statusColor,
   statusLabelKey,
 } from "~/utils/mediaFormat"
 import {
@@ -58,13 +52,21 @@ import {
   retryMediaJob,
 } from "~/utils/request_media"
 import MediaJobCard from "./MediaJobCard"
+import {
+  statusBorderColor,
+  TaskButtonRow,
+  TaskCard,
+  TaskPage,
+  TaskPill,
+  TaskSectionTitle,
+  TaskToolbar,
+  useTaskPalette,
+} from "./taskUi"
+import type { BadgeTone, Palette } from "./taskUi"
 
 export interface MediaTasksProps {
   kind: MediaKind
 }
-
-type HistorySort = NonNullable<MediaJobsListParams["sort"]>
-type HistoryOrder = NonNullable<MediaJobsListParams["order"]>
 
 const HISTORY_PAGE_SIZE = 20
 
@@ -78,19 +80,29 @@ const ALL_STATUSES: MediaStatus[] = [
   "cancelled",
 ]
 
-const headerProps = {
-  fontWeight: "bold",
-  fontSize: "$sm",
-  color: "$neutral11",
+const ellipsis: SystemStyleObject = {
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
 }
 
-const cellProps = {
-  fontSize: "$sm",
-  css: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+const mediaStatusTone = (status: MediaStatus): BadgeTone => {
+  switch (status) {
+    case "downloading":
+    case "uploading":
+      return "sky"
+    case "processing":
+      return "indigo"
+    case "pending":
+      return "amber"
+    case "done":
+      return "emerald"
+    case "failed":
+      return "rose"
+    case "cancelled":
+    default:
+      return "neutral"
+  }
 }
 
 const baseName = (path: string) => {
@@ -159,16 +171,23 @@ interface RowDetailProps {
   value: string
   mono?: boolean
   danger?: boolean
+  palette: Palette
 }
 
 const RowDetail = (props: RowDetailProps) => (
   <VStack alignItems="flex-start" spacing="0" minW="0">
-    <Text fontSize="$xs" color="$neutral10" letterSpacing="0.04em">
+    <Text
+      fontSize="10px"
+      fontWeight="500"
+      color={props.palette.subtle}
+      letterSpacing="0.04em"
+      textTransform="uppercase"
+    >
       {props.label}
     </Text>
     <Text
-      fontSize="$xs"
-      color={props.danger ? "$danger11" : "$neutral12"}
+      fontSize="11px"
+      color={props.danger ? props.palette.roseText : props.palette.textSoft}
       fontFamily={props.mono ? "$mono" : undefined}
       title={props.value}
       css={{ wordBreak: "break-all" }}
@@ -178,34 +197,26 @@ const RowDetail = (props: RowDetailProps) => (
   </VStack>
 )
 
-interface OverviewCardProps {
-  label: string
-  value: number
-}
-
-const OverviewCard = (props: OverviewCardProps) => (
-  <Box
-    w="8.5rem"
-    minW="8.5rem"
-    p="$3"
-    rounded="$lg"
-    borderWidth="1px"
-    borderColor="$neutral5"
-    shadow="$sm"
-  >
-    <VStack alignItems="flex-start" spacing="$1">
-      <Text fontSize="$xs" color="$neutral10" letterSpacing="0.04em">
-        {props.label}
-      </Text>
-      <Text fontSize="$lg" fontWeight="$semibold">
-        {props.value}
-      </Text>
-    </VStack>
-  </Box>
+const RowStat = (props: { label: string; value: string; palette: Palette }) => (
+  <VStack alignItems="flex-start" spacing="0" minW="0">
+    <Text
+      fontSize="10px"
+      fontWeight="500"
+      color={props.palette.subtle}
+      letterSpacing="0.04em"
+      textTransform="uppercase"
+    >
+      {props.label}
+    </Text>
+    <Text fontSize="12px" fontWeight="500" color={props.palette.text}>
+      {props.value}
+    </Text>
+  </VStack>
 )
 
 export default function MediaTasks(props: MediaTasksProps) {
   const t = useT()
+  const p = useTaskPalette()
   useManageTitle(
     props.kind === "mux"
       ? "manage.sidemenu.muxer_tasks"
@@ -250,9 +261,6 @@ export default function MediaTasks(props: MediaTasksProps) {
 
   const [queryInput, setQueryInput] = createSignal("")
   const [debouncedQuery, setDebouncedQuery] = createSignal("")
-  const [statusFilter, setStatusFilter] = createSignal<string>("")
-  const [sortKey, setSortKey] = createSignal<HistorySort>("created_at")
-  const [sortOrder, setSortOrder] = createSignal<HistoryOrder>("desc")
   const [page, setPage] = createSignal(1)
 
   const [retryLoadingId, setRetryLoadingId] = createSignal<string | undefined>(
@@ -275,10 +283,7 @@ export default function MediaTasks(props: MediaTasksProps) {
   const fetchJobs = async (): Promise<void> => {
     try {
       const snapshot = untrack(() => ({
-        status: statusFilter(),
         q: debouncedQuery(),
-        sort: sortKey(),
-        order: sortOrder(),
         page: page(),
       }))
       const [activeResp, historyResp] = await Promise.all([
@@ -293,10 +298,9 @@ export default function MediaTasks(props: MediaTasksProps) {
         listMediaJobs({
           kind: props.kind,
           status_group: "finished",
-          status: (snapshot.status || undefined) as MediaStatus | undefined,
           q: snapshot.q || undefined,
-          sort: snapshot.sort,
-          order: snapshot.order,
+          sort: "created_at",
+          order: "desc",
           page: snapshot.page,
           page_size: 20,
         }),
@@ -431,7 +435,7 @@ export default function MediaTasks(props: MediaTasksProps) {
   // per user change (plus once when a stale page is clamped in refresh).
   createEffect(
     on(
-      () => [page(), sortKey(), sortOrder(), statusFilter(), debouncedQuery()],
+      () => [page(), debouncedQuery()],
       () => {
         void refresh()
       },
@@ -555,36 +559,6 @@ export default function MediaTasks(props: MediaTasksProps) {
     setActiveExpanded((prev) => toggleValue(prev, id))
   const toggleHistoryExpanded = (id: string) =>
     setHistoryExpanded((prev) => toggleValue(prev, id))
-
-  const applyFilterChange = (update: () => void) => {
-    batch(() => {
-      update()
-      setPage(1)
-      setSelected(new Set<string>())
-    })
-    resetPaginator?.()
-  }
-
-  const handleSortHeader = (key: HistorySort) => {
-    if (sortKey() === key) {
-      applyFilterChange(() =>
-        setSortOrder(sortOrder() === "asc" ? "desc" : "asc"),
-      )
-    } else {
-      applyFilterChange(() => {
-        setSortKey(key)
-        setSortOrder(key === "name" ? "asc" : "desc")
-      })
-    }
-  }
-
-  const sortIndicator = (key: HistorySort) =>
-    sortKey() === key ? (sortOrder() === "asc" ? " ↑" : " ↓") : ""
-
-  const sortHeaderProps = (key: HistorySort) => ({
-    cursor: "pointer",
-    onClick: () => handleSortHeader(key),
-  })
 
   const handlePageChange = (nextPage: number) => {
     setPage(nextPage)
@@ -753,64 +727,56 @@ export default function MediaTasks(props: MediaTasksProps) {
   const kindLabel = () => t(`manage.media_tasks.kind_${props.kind}`)
 
   return (
-    <VStack w="$full" alignItems="start" spacing="$4">
-      <VStack w="$full" alignItems="start" spacing="$1">
-        <Heading size="xl">
-          {t(
-            props.kind === "mux"
-              ? "manage.sidemenu.muxer_tasks"
-              : "manage.sidemenu.demuxer_tasks",
-          )}
-        </Heading>
-        <Text fontSize="$sm" color="$neutral11">
-          {t("manage.media_tasks.page_desc")}
-        </Text>
-      </VStack>
-
+    <TaskPage>
       <Show when={loadError()}>
-        <Box
+        <HStack
           w="$full"
-          p="$3"
-          rounded="$lg"
+          spacing="8px"
+          alignItems="flex-start"
+          px="12px"
+          py="8px"
+          rounded="8px"
           borderWidth="1px"
-          borderColor="$danger7"
-          bg="$danger2"
+          borderColor={p().roseBorder}
+          bgColor={p().roseBg}
+          color={p().roseText}
           role="alert"
         >
-          <Text fontSize="$sm" color="$danger11">
+          <Text fontSize="11px" color="inherit">
             {loadError()}
           </Text>
-        </Box>
+        </HStack>
       </Show>
 
-      <VStack w="$full" alignItems="start" spacing="$2">
-        <Heading size="lg">{t("manage.media_tasks.overview_title")}</Heading>
-        <HStack gap="$2" flexWrap="wrap">
-          <OverviewCard
-            label={t("manage.media_tasks.overview_capacity")}
-            value={capacity()}
+      <TaskCard>
+        <TaskSectionTitle label={t("manage.media_tasks.active_jobs")} />
+        <HStack w="$full" spacing="6px" flexWrap="wrap">
+          <TaskPill
+            label={`${t("manage.media_tasks.overview_capacity")}: ${capacity()}`}
+            tone="neutral"
+            palette={p()}
+            dot
           />
-          <OverviewCard
-            label={t("manage.media_tasks.overview_active")}
-            value={activeTotal()}
+          <TaskPill
+            label={`${t("manage.media_tasks.overview_active")}: ${activeTotal()}`}
+            tone="indigo"
+            palette={p()}
+            dot
           />
           <For each={ALL_STATUSES}>
             {(status) => (
-              <OverviewCard
-                label={t(statusLabelKey(status))}
-                value={counts()[status] ?? 0}
+              <TaskPill
+                label={`${t(statusLabelKey(status))}: ${counts()[status] ?? 0}`}
+                tone={mediaStatusTone(status)}
+                palette={p()}
               />
             )}
           </For>
         </HStack>
-      </VStack>
-
-      <VStack w="$full" alignItems="start" spacing="$2">
-        <Heading size="lg">{t("manage.media_tasks.active_jobs")}</Heading>
         <Show
           when={!initialLoading()}
           fallback={
-            <Text color="$neutral11" p="$2">
+            <Text fontSize="12px" color={p().muted} p="2px">
               {t("manage.media_tasks.loading")}
             </Text>
           }
@@ -818,12 +784,12 @@ export default function MediaTasks(props: MediaTasksProps) {
           <Show
             when={activeJobs().length > 0}
             fallback={
-              <Text color="$neutral11" p="$2">
+              <Text fontSize="12px" color={p().muted} p="2px">
                 {t("manage.media_tasks.active_empty")}
               </Text>
             }
           >
-            <VStack w="$full" alignItems="stretch" spacing="$3">
+            <VStack w="$full" alignItems="stretch" spacing="8px">
               <For each={activeOrder()}>
                 {(id) => (
                   <MediaJobCard
@@ -842,130 +808,13 @@ export default function MediaTasks(props: MediaTasksProps) {
             </VStack>
           </Show>
         </Show>
-      </VStack>
+      </TaskCard>
 
-      <VStack w="$full" alignItems="start" spacing="$2">
-        <Heading size="lg">{t("manage.media_tasks.history_jobs")}</Heading>
-
-        <HStack gap="$2" flexWrap="wrap" alignItems="center">
-          <Button
-            colorScheme="accent"
-            loading={manualRefreshLoading()}
-            onClick={() => void refresh(true)}
-          >
-            {t("global.refresh")}
-          </Button>
-          <Input
-            width="auto"
-            aria-label={t("manage.media_tasks.search_placeholder")}
-            placeholder={t("manage.media_tasks.search_placeholder")}
-            value={queryInput()}
-            onInput={(e: any) => setQueryInput(e.target.value as string)}
-          />
-          <SelectWrapper
-            size="sm"
-            ariaLabel={t("manage.media_tasks.status_filter_label")}
-            value={statusFilter()}
-            onChange={(value: string) =>
-              applyFilterChange(() => setStatusFilter(value))
-            }
-            options={[
-              {
-                value: "",
-                label: t("manage.media_tasks.status_all"),
-              },
-              {
-                value: "done",
-                label: t(statusLabelKey("done")),
-              },
-              {
-                value: "failed",
-                label: t(statusLabelKey("failed")),
-              },
-              {
-                value: "cancelled",
-                label: t(statusLabelKey("cancelled")),
-              },
-            ]}
-          />
-          <SelectWrapper
-            size="sm"
-            ariaLabel={t("manage.media_tasks.sort_label")}
-            value={sortKey()}
-            onChange={(value: HistorySort) =>
-              applyFilterChange(() => setSortKey(value))
-            }
-            options={[
-              {
-                value: "created_at",
-                label: t("manage.media_tasks.sort_created_at"),
-              },
-              {
-                value: "started_at",
-                label: t("manage.media_tasks.sort_started_at"),
-              },
-              {
-                value: "finished_at",
-                label: t("manage.media_tasks.sort_finished_at"),
-              },
-              {
-                value: "status",
-                label: t("manage.media_tasks.sort_status"),
-              },
-              {
-                value: "name",
-                label: t("manage.media_tasks.sort_name"),
-              },
-            ]}
-          />
-          <SelectWrapper
-            size="sm"
-            ariaLabel={t("manage.media_tasks.sort_order_label")}
-            value={sortOrder()}
-            onChange={(value: HistoryOrder) =>
-              applyFilterChange(() => setSortOrder(value))
-            }
-            options={[
-              { value: "asc", label: t("manage.media_tasks.sort_asc") },
-              { value: "desc", label: t("manage.media_tasks.sort_desc") },
-            ]}
-          />
-          <Button
-            colorScheme="accent"
-            loading={bulkRetryLoading()}
-            disabled={bulkRetryLoading() || selectedEligibleJobs().length === 0}
-            onClick={() => void handleBulkRetry()}
-          >
-            {t("manage.media_tasks.retry_selected")}
-          </Button>
-          <Button
-            colorScheme="warning"
-            loading={deleteLoading()}
-            disabled={deleteLoading() || selectedJobs().length === 0}
-            onClick={() => setDeleteConfirmOpen(true)}
-          >
-            {t("manage.media_tasks.delete_selected")}
-          </Button>
-          <Button
-            colorScheme="danger"
-            loading={clearLoading()}
-            disabled={clearLoading() || finishedCount() === 0}
-            onClick={() => setClearConfirmOpen(true)}
-          >
-            {t("manage.media_tasks.clear_finished")}
-          </Button>
-        </HStack>
-
-        <VStack
-          w={{ "@initial": "1200px", "@lg": "$full" }}
-          overflowX="auto"
-          shadow="$md"
-          rounded="$lg"
-          spacing="$1"
-          p="$1"
-        >
-          <HStack class="title" w="$full" minW="1200px" spacing="$2" p="$2">
-            <HStack w="2rem">
+      <TaskCard>
+        <TaskSectionTitle label={t("manage.media_tasks.history_jobs")} />
+        <TaskToolbar>
+          <TaskButtonRow>
+            <Box px="4px" title={t("manage.media_tasks.select_all")}>
               <Checkbox
                 aria-label={t("manage.media_tasks.select_all")}
                 disabled={historyJobs().length === 0}
@@ -975,377 +824,561 @@ export default function MediaTasks(props: MediaTasksProps) {
                   toggleSelectAll(e.target.checked as boolean)
                 }
               />
-            </HStack>
-            <Text w="13rem" {...headerProps} {...sortHeaderProps("name")}>
-              {t("manage.media_tasks.column_name")}
-              {sortIndicator("name")}
-            </Text>
-            <Text flex="1" minW="0" {...headerProps}>
-              {t("manage.media_tasks.detail_source")}
-            </Text>
-            <Text flex="1" minW="0" {...headerProps}>
-              {t("manage.media_tasks.detail_destination")}
-            </Text>
-            <Text w="8rem" {...headerProps} {...sortHeaderProps("status")}>
-              {t("manage.media_tasks.column_status")}
-              {sortIndicator("status")}
-            </Text>
-            <Text w="6rem" {...headerProps}>
-              {t("manage.media_tasks.progress")}
-            </Text>
-            <Text w="11rem" {...headerProps} {...sortHeaderProps("created_at")}>
-              {t("manage.media_tasks.column_time")}
-              {sortIndicator("created_at")}
-            </Text>
-            <Text w="12rem" {...headerProps}>
-              {t("manage.media_tasks.detail_error")}
-            </Text>
-            <Flex w="11rem" gap="$2">
-              <Spacer />
-              <Text {...headerProps}>{t("manage.media_tasks.details")}</Text>
-            </Flex>
-          </HStack>
+            </Box>
+            <Button
+              size="sm"
+              colorScheme="accent"
+              loading={manualRefreshLoading()}
+              onClick={() => void refresh(true)}
+            >
+              {t("global.refresh")}
+            </Button>
+            <Button
+              size="sm"
+              colorScheme="accent"
+              variant="outline"
+              loading={bulkRetryLoading()}
+              disabled={
+                bulkRetryLoading() || selectedEligibleJobs().length === 0
+              }
+              onClick={() => void handleBulkRetry()}
+            >
+              {t("manage.media_tasks.retry_selected")}
+            </Button>
+            <Button
+              size="sm"
+              colorScheme="danger"
+              loading={deleteLoading()}
+              disabled={deleteLoading() || selectedJobs().length === 0}
+              onClick={() => setDeleteConfirmOpen(true)}
+            >
+              {t("manage.media_tasks.delete_selected")}
+            </Button>
+            <Button
+              size="sm"
+              colorScheme="danger"
+              variant="outline"
+              loading={clearLoading()}
+              disabled={clearLoading() || finishedCount() === 0}
+              onClick={() => setClearConfirmOpen(true)}
+            >
+              {t("manage.media_tasks.clear_finished")}
+            </Button>
+          </TaskButtonRow>
+          <Box
+            ml={{ "@sm": "auto" }}
+            w={{ "@initial": "$full", "@sm": "auto" }}
+          >
+            <Input
+              aria-label={t("manage.media_tasks.search_placeholder")}
+              placeholder={t("manage.media_tasks.search_placeholder")}
+              value={queryInput()}
+              onInput={(e: any) => setQueryInput(e.target.value as string)}
+              width={{ "@initial": "$full", "@sm": "180px" }}
+            />
+          </Box>
+        </TaskToolbar>
 
+        <Show
+          when={!initialLoading() || historyJobs().length > 0}
+          fallback={
+            <Text fontSize="12px" color={p().muted} p="2px">
+              {t("manage.media_tasks.loading")}
+            </Text>
+          }
+        >
           <Show
-            when={!initialLoading() || historyJobs().length > 0}
+            when={historyJobs().length > 0}
             fallback={
-              <Text color="$neutral11" p="$2">
-                {t("manage.media_tasks.loading")}
+              <Text fontSize="12px" color={p().muted} p="2px">
+                {t("manage.media_tasks.history_empty")}
               </Text>
             }
           >
-            <For each={historyOrder()}>
-              {(id) => {
-                // `reconcile` keeps this store object's identity stable
-                // across polls, so the row (and its expanded/selection
-                // state) survives while the fields below update in place.
-                const job = historyJobsById[id]
-                const destination = () =>
-                  jobOutputPath(job) || job.dst_dir || "—"
-                const timeValue = () =>
-                  job.finished_at || job.started_at || job.created_at
-                const fullError = () => errorText(job)
-                const outputs = () => job.outputs ?? []
-                const warnings = () => job.warnings ?? []
-                const sourceOutcomes = () => job.source_outcomes ?? []
-                return (
-                  <VStack w="$full" minW="1200px" spacing="$1">
-                    <HStack
+            <VStack w="$full" alignItems="stretch" spacing="8px">
+              <For each={historyOrder()}>
+                {(id) => {
+                  // `reconcile` keeps this store object's identity stable
+                  // across polls, so the row (and its expanded/selection
+                  // state) survives while the fields below update in place.
+                  const job = historyJobsById[id]
+                  const destination = () =>
+                    jobOutputPath(job) || job.dst_dir || "—"
+                  const timeValue = () =>
+                    job.finished_at || job.started_at || job.created_at
+                  const fullError = () => errorText(job)
+                  const outputs = () => job.outputs ?? []
+                  const warnings = () => job.warnings ?? []
+                  const sourceOutcomes = () => job.source_outcomes ?? []
+                  const expanded = () => historyExpanded().has(job.id)
+                  const selectedJob = () => selected().has(job.id)
+                  return (
+                    <VStack
                       w="$full"
-                      spacing="$2"
-                      alignItems="center"
-                      borderTopWidth="1px"
-                      borderColor="$neutral4"
-                      p="$2"
+                      minW="0"
+                      alignItems="stretch"
+                      spacing="0"
+                      p="10px"
+                      rounded="8px"
+                      borderWidth="1px"
+                      borderColor={
+                        selectedJob()
+                          ? p().indigo
+                          : statusBorderColor(mediaStatusTone(job.status), p())
+                      }
+                      bgColor={selectedJob() ? p().indigoBg : p().panel}
+                      title={t(statusLabelKey(job.status))}
                     >
-                      <HStack w="2rem">
-                        <Checkbox
-                          aria-label={t("manage.media_tasks.select_job", {
-                            name: jobName(job),
-                          })}
-                          checked={selected().has(job.id)}
-                          onChange={(e: any) =>
-                            toggleSelected(job.id, e.target.checked as boolean)
-                          }
-                        />
-                      </HStack>
-                      <VStack w="13rem" alignItems="start" spacing="0" minW="0">
-                        <Text
-                          w="$full"
-                          fontWeight="$medium"
-                          title={destination() || job.source_path}
-                          {...cellProps}
-                        >
-                          {jobName(job)}
-                        </Text>
-                        <HStack spacing="$1" alignItems="center" minW="0">
-                          <Badge colorScheme="neutral" variant="subtle">
-                            {t(`manage.media_tasks.kind_${job.kind}`)}
-                          </Badge>
-                          <Text
-                            fontSize="$xs"
-                            color="$neutral11"
-                            fontFamily="$mono"
-                            title={job.id}
-                            css={cellProps.css}
-                          >
-                            {job.id}
-                          </Text>
-                        </HStack>
-                      </VStack>
-                      <Text
-                        flex="1"
-                        minW="0"
-                        title={job.source_path || "—"}
-                        {...cellProps}
-                      >
-                        {job.source_path || "—"}
-                      </Text>
-                      <Text
-                        flex="1"
-                        minW="0"
-                        title={destination()}
-                        {...cellProps}
-                      >
-                        {destination()}
-                      </Text>
-                      <HStack w="8rem">
-                        <Badge colorScheme={statusColor(job.status)}>
-                          {t(statusLabelKey(job.status))}
-                        </Badge>
-                      </HStack>
-                      <Text w="6rem" {...cellProps}>
-                        {formatPercent(job.progress)}
-                      </Text>
-                      <Text w="11rem" title={timeValue()} {...cellProps}>
-                        {formatLocal(timeValue()) ?? "—"}
-                      </Text>
-                      <Text
-                        w="12rem"
-                        color={fullError() ? "$danger11" : undefined}
-                        title={fullError()}
-                        {...cellProps}
-                      >
-                        {fullError() || "—"}
-                      </Text>
-                      <Flex w="11rem" gap="$2" justifyContent="flex-end">
-                        <Button
-                          size="xs"
-                          colorScheme="neutral"
-                          aria-expanded={historyExpanded().has(job.id)}
-                          onClick={() => toggleHistoryExpanded(job.id)}
-                        >
-                          {t("manage.media_tasks.details")}
-                        </Button>
-                        <Show when={retryEligible(job.status)}>
-                          <Button
-                            size="xs"
-                            colorScheme="accent"
-                            loading={retryLoadingId() === job.id}
-                            disabled={
-                              retryLoadingId() !== undefined &&
-                              retryLoadingId() !== job.id
-                            }
-                            onClick={() => void handleRetry(job)}
-                          >
-                            {t("manage.media_tasks.retry")}
-                          </Button>
-                        </Show>
-                      </Flex>
-                    </HStack>
-
-                    <Show when={historyExpanded().has(job.id)}>
-                      <VStack
+                      <HStack
                         w="$full"
-                        alignItems="stretch"
-                        spacing="$3"
-                        px="$2"
-                        pb="$3"
+                        alignItems="flex-start"
+                        gap="8px"
+                        minW="0"
                       >
-                        <Box
-                          w="$full"
-                          p="$3"
-                          rounded="$md"
-                          borderWidth="1px"
-                          borderColor="$neutral5"
-                          bg="$neutral2"
-                          css={{
-                            display: "grid",
-                            gridTemplateColumns:
-                              "repeat(auto-fit, minmax(180px, 1fr))",
-                            gap: "$3",
-                          }}
-                        >
-                          <RowDetail
-                            label={t("manage.media_tasks.detail_id")}
-                            value={job.id}
-                            mono
-                          />
-                          <RowDetail
-                            label={t("manage.media_tasks.detail_owner")}
-                            value={job.owner_id || "—"}
-                            mono
-                          />
-                          <RowDetail
-                            label={t("manage.media_tasks.detail_mode")}
-                            value={t(`manage.media_tasks.mode_${job.mode}`)}
-                          />
-                          <RowDetail
-                            label={t("manage.media_tasks.phase")}
-                            value={t(phaseLabelKey(job.phase))}
-                          />
-                          <RowDetail
-                            label={t("manage.media_tasks.detail_created")}
-                            value={formatLocal(job.created_at) ?? "—"}
-                          />
-                          <RowDetail
-                            label={t("manage.media_tasks.detail_started")}
-                            value={formatLocal(job.started_at) ?? "—"}
-                          />
-                          <RowDetail
-                            label={t("manage.media_tasks.detail_finished")}
-                            value={formatLocal(job.finished_at) ?? "—"}
-                          />
-                          <RowDetail
-                            label={t("manage.media_tasks.detail_updated")}
-                            value={formatLocal(job.updated_at) ?? "—"}
-                          />
-                          <RowDetail
-                            label={t("manage.media_tasks.detail_source")}
-                            value={job.source_path || "—"}
-                            mono
-                          />
-                          <RowDetail
-                            label={t("manage.media_tasks.detail_destination")}
-                            value={job.dst_dir || "—"}
-                            mono
-                          />
-                          <RowDetail
-                            label={t("manage.media_tasks.detail_output")}
-                            value={destination()}
-                            mono
-                          />
-                          <Show when={job.retry_of}>
-                            <RowDetail
-                              label={t("manage.media_tasks.detail_retry_of")}
-                              value={job.retry_of}
-                              mono
-                            />
-                          </Show>
-                          <Show when={fullError()}>
-                            <RowDetail
-                              label={t("manage.media_tasks.detail_error")}
-                              value={fullError()}
-                              danger
-                            />
-                          </Show>
-                        </Box>
-
-                        <VStack w="$full" alignItems="stretch" spacing="$1">
-                          <Text fontSize="$sm" fontWeight="$semibold">
-                            {t("manage.media_tasks.outputs")}
-                          </Text>
-                          <Show
-                            when={outputs().length > 0}
-                            fallback={
-                              <Text fontSize="$xs" color="$neutral11">
-                                {t("manage.media_tasks.outputs_empty")}
-                              </Text>
+                        <Box pt="2px" flexShrink={0}>
+                          <Checkbox
+                            aria-label={t("manage.media_tasks.select_job", {
+                              name: jobName(job),
+                            })}
+                            checked={selectedJob()}
+                            onChange={(e: any) =>
+                              toggleSelected(
+                                job.id,
+                                e.target.checked as boolean,
+                              )
                             }
+                          />
+                        </Box>
+                        <VStack
+                          flex="1"
+                          minW="0"
+                          alignItems="stretch"
+                          spacing="6px"
+                        >
+                          <HStack
+                            w="$full"
+                            alignItems="center"
+                            justifyContent="space-between"
+                            gap="8px"
+                            flexWrap="wrap"
                           >
-                            <VStack w="$full" alignItems="stretch" spacing="$1">
-                              <For each={outputs()}>
-                                {(output) => (
-                                  <HStack
-                                    w="$full"
-                                    spacing="$2"
-                                    flexWrap="wrap"
-                                    alignItems="center"
-                                    minW="0"
-                                  >
-                                    <Show when={output.kind}>
-                                      <Badge
-                                        colorScheme="neutral"
-                                        variant="subtle"
-                                      >
-                                        {output.kind}
-                                      </Badge>
-                                    </Show>
-                                    <Text
-                                      flex="1"
-                                      minW="0"
-                                      fontSize="$xs"
-                                      fontFamily="$mono"
-                                      title={output.path}
-                                      css={{ wordBreak: "break-all" }}
-                                    >
-                                      {output.path || output.name || "—"}
+                            <HStack
+                              spacing="6px"
+                              alignItems="center"
+                              flexWrap="wrap"
+                              minW="0"
+                            >
+                              <TaskPill
+                                label={t(`manage.media_tasks.kind_${job.kind}`)}
+                                tone={job.kind === "mux" ? "indigo" : "sky"}
+                                palette={p()}
+                              />
+                              <Text
+                                fontSize="11px"
+                                fontFamily="$mono"
+                                color={p().subtle}
+                                title={job.id}
+                                css={ellipsis}
+                              >
+                                {job.id}
+                              </Text>
+                            </HStack>
+                            <HStack
+                              spacing="6px"
+                              alignItems="center"
+                              flexShrink={0}
+                            >
+                              <Button
+                                size="xs"
+                                colorScheme="neutral"
+                                aria-label={
+                                  expanded()
+                                    ? t("manage.media_tasks.hide_details")
+                                    : t("manage.media_tasks.show_details")
+                                }
+                                title={
+                                  expanded()
+                                    ? t("manage.media_tasks.hide_details")
+                                    : t("manage.media_tasks.show_details")
+                                }
+                                aria-expanded={expanded()}
+                                onClick={() => toggleHistoryExpanded(job.id)}
+                              >
+                                <Text fontSize="11px">
+                                  {t("manage.media_tasks.details")}
+                                </Text>
+                              </Button>
+                              <Show when={retryEligible(job.status)}>
+                                <Button
+                                  size="xs"
+                                  colorScheme="accent"
+                                  loading={retryLoadingId() === job.id}
+                                  disabled={
+                                    retryLoadingId() !== undefined &&
+                                    retryLoadingId() !== job.id
+                                  }
+                                  onClick={() => void handleRetry(job)}
+                                >
+                                  {t("manage.media_tasks.retry")}
+                                </Button>
+                              </Show>
+                            </HStack>
+                          </HStack>
+
+                          <VStack spacing="2px" alignItems="stretch" minW="0">
+                            <Text
+                              fontSize="12px"
+                              fontWeight="500"
+                              color={p().text}
+                              title={destination() || job.source_path}
+                              css={{ wordBreak: "break-all" }}
+                            >
+                              {jobName(job)}
+                            </Text>
+                            <Text
+                              fontSize="11px"
+                              fontFamily="$mono"
+                              color={p().subtle}
+                              title={job.source_path || "—"}
+                              css={ellipsis}
+                            >
+                              {job.source_path || "—"}
+                            </Text>
+                            <Text
+                              fontSize="11px"
+                              fontFamily="$mono"
+                              color={p().muted}
+                              title={destination()}
+                              css={ellipsis}
+                            >
+                              {destination()}
+                            </Text>
+                          </VStack>
+
+                          <Box
+                            w="$full"
+                            display="grid"
+                            gridTemplateColumns="repeat(auto-fit, minmax(110px, 1fr))"
+                            gap="10px"
+                          >
+                            <RowStat
+                              label={t("manage.media_tasks.progress")}
+                              value={formatPercent(job.progress)}
+                              palette={p()}
+                            />
+                            <RowStat
+                              label={t("manage.media_tasks.phase")}
+                              value={t(phaseLabelKey(job.phase))}
+                              palette={p()}
+                            />
+                            <RowStat
+                              label={t("manage.media_tasks.column_time")}
+                              value={formatLocal(timeValue()) ?? "—"}
+                              palette={p()}
+                            />
+                          </Box>
+
+                          <Show when={fullError()}>
+                            <HStack
+                              spacing="6px"
+                              alignItems="flex-start"
+                              px="10px"
+                              py="6px"
+                              rounded="6px"
+                              borderWidth="1px"
+                              borderColor={p().roseBorderSoft}
+                              bgColor={p().roseDeep}
+                              color={p().roseText}
+                              fontSize="11px"
+                              lineHeight="1.4"
+                            >
+                              <Text
+                                fontSize="11px"
+                                color="inherit"
+                                css={{ wordBreak: "break-words" }}
+                              >
+                                {fullError()}
+                              </Text>
+                            </HStack>
+                          </Show>
+
+                          <Show when={expanded()}>
+                            <VStack
+                              w="$full"
+                              alignItems="stretch"
+                              spacing="10px"
+                            >
+                              <Box
+                                w="$full"
+                                p="10px"
+                                rounded="6px"
+                                borderWidth="1px"
+                                borderColor={p().cardBorder}
+                                bgColor={p().input}
+                                css={{
+                                  display: "grid",
+                                  gridTemplateColumns:
+                                    "repeat(auto-fit, minmax(160px, 1fr))",
+                                  gap: "10px",
+                                }}
+                              >
+                                <RowDetail
+                                  label={t("manage.media_tasks.detail_id")}
+                                  value={job.id}
+                                  mono
+                                  palette={p()}
+                                />
+                                <RowDetail
+                                  label={t("manage.media_tasks.detail_owner")}
+                                  value={job.owner_id || "—"}
+                                  mono
+                                  palette={p()}
+                                />
+                                <RowDetail
+                                  label={t("manage.media_tasks.detail_mode")}
+                                  value={t(
+                                    `manage.media_tasks.mode_${job.mode}`,
+                                  )}
+                                  palette={p()}
+                                />
+                                <RowDetail
+                                  label={t("manage.media_tasks.phase")}
+                                  value={t(phaseLabelKey(job.phase))}
+                                  palette={p()}
+                                />
+                                <RowDetail
+                                  label={t("manage.media_tasks.detail_created")}
+                                  value={formatLocal(job.created_at) ?? "—"}
+                                  palette={p()}
+                                />
+                                <RowDetail
+                                  label={t("manage.media_tasks.detail_started")}
+                                  value={formatLocal(job.started_at) ?? "—"}
+                                  palette={p()}
+                                />
+                                <RowDetail
+                                  label={t(
+                                    "manage.media_tasks.detail_finished",
+                                  )}
+                                  value={formatLocal(job.finished_at) ?? "—"}
+                                  palette={p()}
+                                />
+                                <RowDetail
+                                  label={t("manage.media_tasks.detail_updated")}
+                                  value={formatLocal(job.updated_at) ?? "—"}
+                                  palette={p()}
+                                />
+                                <RowDetail
+                                  label={t("manage.media_tasks.detail_source")}
+                                  value={job.source_path || "—"}
+                                  mono
+                                  palette={p()}
+                                />
+                                <RowDetail
+                                  label={t(
+                                    "manage.media_tasks.detail_destination",
+                                  )}
+                                  value={job.dst_dir || "—"}
+                                  mono
+                                  palette={p()}
+                                />
+                                <RowDetail
+                                  label={t("manage.media_tasks.detail_output")}
+                                  value={destination()}
+                                  mono
+                                  palette={p()}
+                                />
+                                <Show when={job.retry_of}>
+                                  <RowDetail
+                                    label={t(
+                                      "manage.media_tasks.detail_retry_of",
+                                    )}
+                                    value={job.retry_of ?? "—"}
+                                    mono
+                                    palette={p()}
+                                  />
+                                </Show>
+                                <Show when={fullError()}>
+                                  <RowDetail
+                                    label={t("manage.media_tasks.detail_error")}
+                                    value={fullError()}
+                                    danger
+                                    palette={p()}
+                                  />
+                                </Show>
+                              </Box>
+
+                              <VStack
+                                w="$full"
+                                alignItems="stretch"
+                                spacing="6px"
+                              >
+                                <Text
+                                  fontSize="11px"
+                                  fontWeight="600"
+                                  letterSpacing="0.05em"
+                                  textTransform="uppercase"
+                                  color={p().textSoft}
+                                >
+                                  {t("manage.media_tasks.outputs")}
+                                </Text>
+                                <Show
+                                  when={outputs().length > 0}
+                                  fallback={
+                                    <Text fontSize="11px" color={p().muted}>
+                                      {t("manage.media_tasks.outputs_empty")}
                                     </Text>
-                                    <Show when={output.codec}>
-                                      <Text fontSize="$xs" color="$neutral11">
-                                        {output.codec}
+                                  }
+                                >
+                                  <VStack
+                                    w="$full"
+                                    alignItems="stretch"
+                                    spacing="6px"
+                                  >
+                                    <For each={outputs()}>
+                                      {(output) => (
+                                        <HStack
+                                          w="$full"
+                                          spacing="6px"
+                                          flexWrap="wrap"
+                                          alignItems="center"
+                                          minW="0"
+                                        >
+                                          <Show when={output.kind}>
+                                            <TaskPill
+                                              label={output.kind ?? ""}
+                                              tone="neutral"
+                                              palette={p()}
+                                            />
+                                          </Show>
+                                          <Text
+                                            flex="1"
+                                            minW="0"
+                                            fontSize="11px"
+                                            fontFamily="$mono"
+                                            color={p().textSoft}
+                                            title={output.path}
+                                            css={{ wordBreak: "break-all" }}
+                                          >
+                                            {output.path || output.name || "—"}
+                                          </Text>
+                                          <Show when={output.codec}>
+                                            <Text
+                                              fontSize="11px"
+                                              color={p().muted}
+                                            >
+                                              {output.codec}
+                                            </Text>
+                                          </Show>
+                                          <Show when={output.language}>
+                                            <Text
+                                              fontSize="11px"
+                                              color={p().muted}
+                                            >
+                                              {output.language}
+                                            </Text>
+                                          </Show>
+                                          <Show
+                                            when={output.size !== undefined}
+                                          >
+                                            <Text
+                                              fontSize="11px"
+                                              color={p().muted}
+                                            >
+                                              {formatBytes(output.size)}
+                                            </Text>
+                                          </Show>
+                                        </HStack>
+                                      )}
+                                    </For>
+                                  </VStack>
+                                </Show>
+                              </VStack>
+
+                              <Show when={warnings().length > 0}>
+                                <VStack
+                                  w="$full"
+                                  alignItems="stretch"
+                                  spacing="4px"
+                                >
+                                  <Text
+                                    fontSize="11px"
+                                    fontWeight="600"
+                                    letterSpacing="0.05em"
+                                    textTransform="uppercase"
+                                    color={p().textSoft}
+                                  >
+                                    {t("manage.media_tasks.warnings")}
+                                  </Text>
+                                  <For each={warnings()}>
+                                    {(warning) => (
+                                      <Text
+                                        fontSize="11px"
+                                        color={p().amberText}
+                                        css={{ wordBreak: "break-word" }}
+                                      >
+                                        {warningText(warning)}
                                       </Text>
-                                    </Show>
-                                    <Show when={output.language}>
-                                      <Text fontSize="$xs" color="$neutral11">
-                                        {output.language}
-                                      </Text>
-                                    </Show>
-                                    <Show when={output.size !== undefined}>
-                                      <Text fontSize="$xs" color="$neutral11">
-                                        {formatBytes(output.size)}
-                                      </Text>
-                                    </Show>
-                                  </HStack>
-                                )}
-                              </For>
+                                    )}
+                                  </For>
+                                </VStack>
+                              </Show>
+
+                              <Show when={sourceOutcomes().length > 0}>
+                                <VStack
+                                  w="$full"
+                                  alignItems="stretch"
+                                  spacing="6px"
+                                >
+                                  <Text
+                                    fontSize="11px"
+                                    fontWeight="600"
+                                    letterSpacing="0.05em"
+                                    textTransform="uppercase"
+                                    color={p().textSoft}
+                                  >
+                                    {t("manage.media_tasks.source_outcomes")}
+                                  </Text>
+                                  <For each={sourceOutcomes()}>
+                                    {(outcome) => (
+                                      <HStack
+                                        w="$full"
+                                        spacing="6px"
+                                        alignItems="center"
+                                        minW="0"
+                                      >
+                                        <Text
+                                          flex="1"
+                                          minW="0"
+                                          fontSize="11px"
+                                          fontFamily="$mono"
+                                          color={p().textSoft}
+                                          title={outcome.path}
+                                          css={{ wordBreak: "break-all" }}
+                                        >
+                                          {outcome.path}
+                                        </Text>
+                                        <TaskPill
+                                          label={outcome.outcome}
+                                          tone="neutral"
+                                          palette={p()}
+                                        />
+                                      </HStack>
+                                    )}
+                                  </For>
+                                </VStack>
+                              </Show>
                             </VStack>
                           </Show>
                         </VStack>
-
-                        <Show when={warnings().length > 0}>
-                          <VStack w="$full" alignItems="stretch" spacing="$1">
-                            <Text fontSize="$sm" fontWeight="$semibold">
-                              {t("manage.media_tasks.warnings")}
-                            </Text>
-                            <For each={warnings()}>
-                              {(warning) => (
-                                <Text
-                                  fontSize="$xs"
-                                  color="$warning11"
-                                  css={{ wordBreak: "break-word" }}
-                                >
-                                  {warningText(warning)}
-                                </Text>
-                              )}
-                            </For>
-                          </VStack>
-                        </Show>
-
-                        <Show when={sourceOutcomes().length > 0}>
-                          <VStack w="$full" alignItems="stretch" spacing="$1">
-                            <Text fontSize="$sm" fontWeight="$semibold">
-                              {t("manage.media_tasks.source_outcomes")}
-                            </Text>
-                            <For each={sourceOutcomes()}>
-                              {(outcome) => (
-                                <HStack
-                                  w="$full"
-                                  spacing="$2"
-                                  alignItems="center"
-                                  minW="0"
-                                >
-                                  <Text
-                                    flex="1"
-                                    minW="0"
-                                    fontSize="$xs"
-                                    fontFamily="$mono"
-                                    title={outcome.path}
-                                    css={{ wordBreak: "break-all" }}
-                                  >
-                                    {outcome.path}
-                                  </Text>
-                                  <Badge colorScheme="neutral" variant="subtle">
-                                    {outcome.outcome}
-                                  </Badge>
-                                </HStack>
-                              )}
-                            </For>
-                          </VStack>
-                        </Show>
-                      </VStack>
-                    </Show>
-                  </VStack>
-                )
-              }}
-            </For>
-            <Show when={historyJobs().length === 0}>
-              <Text color="$neutral11" p="$2">
-                {t("manage.media_tasks.history_empty")}
-              </Text>
-            </Show>
+                      </HStack>
+                    </VStack>
+                  )
+                }}
+              </For>
+            </VStack>
           </Show>
-        </VStack>
+        </Show>
 
         <Paginator
           total={historyTotal()}
@@ -1355,7 +1388,7 @@ export default function MediaTasks(props: MediaTasksProps) {
           }}
           onChange={(nextPage) => handlePageChange(nextPage)}
         />
-      </VStack>
+      </TaskCard>
 
       <Modal
         opened={deleteConfirmOpen()}
@@ -1363,7 +1396,6 @@ export default function MediaTasks(props: MediaTasksProps) {
       >
         <ModalOverlay />
         <ModalContent>
-          <ModalCloseButton aria-label={t("manage.media_tasks.cancel")} />
           <ModalHeader>
             {t("manage.media_tasks.delete_confirm_title")}
           </ModalHeader>
@@ -1398,7 +1430,6 @@ export default function MediaTasks(props: MediaTasksProps) {
       >
         <ModalOverlay />
         <ModalContent>
-          <ModalCloseButton aria-label={t("manage.media_tasks.cancel")} />
           <ModalHeader>
             {t("manage.media_tasks.clear_confirm_title")}
           </ModalHeader>
@@ -1426,6 +1457,6 @@ export default function MediaTasks(props: MediaTasksProps) {
           </ModalFooter>
         </ModalContent>
       </Modal>
-    </VStack>
+    </TaskPage>
   )
 }

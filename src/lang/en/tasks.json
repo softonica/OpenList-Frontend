@@ -10,9 +10,9 @@
   "seed_save": "Save seed / rapid upload",
   "done": "Completed",
   "undone": "Running",
-  "clear_succeeded": "Clear Succeeded",
+  "clear_succeeded": "Clear succeeded",
   "retry": "Retry",
-  "retry_failed": "Retry Failed",
+  "retry_failed": "Retry failed",
   "state": {
     "0": "Pending",
     "1": "Running",
@@ -25,9 +25,9 @@
     "8": "Waiting for Retry",
     "9": "Preparing to Retry"
   },
-  "retry_selected": "Retry Selected",
-  "cancel_selected": "Cancel Selected",
-  "delete_selected": "Delete Selected",
+  "retry_selected": "Retry",
+  "cancel_selected": "Cancel",
+  "delete_selected": "Delete",
   "filter": "Filter",
   "expand": "Expand",
   "fold": "Fold",
@@ -64,5 +64,22 @@
     "status": "Status",
     "err": "Error"
   },
-  "show_only_mine": "Show only my tasks"
+  "show_only_mine": "Only mine",
+  "details": "Details",
+  "show_details": "Details",
+  "hide_details": "Hide",
+  "select_task": "Select {{name}}",
+  "select_all": "Select all",
+  "empty": "No tasks",
+  "sort_label": "Sort tasks",
+  "reverse_sort": "Reverse sort",
+  "short_offline_download": "Download",
+  "short_offline_download_transfer": "Transfer",
+  "short_copy": "Copy",
+  "short_move": "Move",
+  "short_decompress": "Extract",
+  "short_decompress_upload": "Upload",
+  "short_upload": "Upload",
+  "short_seed_generate": "Generate",
+  "short_seed_save": "Save"
 }

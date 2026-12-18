@@ -1,17 +1,17 @@
 import {
-  Badge,
   Box,
   Button,
   Checkbox,
   FormControl,
   FormLabel,
-  Heading,
   HStack,
   Input,
+  Switch,
   Text,
   VStack,
+  useColorMode,
 } from "@hope-ui/solid"
-import { createSignal, For, onCleanup, Show } from "solid-js"
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { FolderPicker, SelectWrapper } from "~/components"
 import { useManageTitle, useRouter, useT } from "~/hooks"
 import { Resp } from "~/types"
@@ -40,6 +40,15 @@ import {
   standardizePath,
 } from "~/utils"
 import { password } from "~/store"
+import {
+  darkPalette,
+  taskCssVars,
+  statusBorderColor,
+  TaskButtonRow,
+  lightPalette,
+  toneStyles,
+} from "./taskUi"
+import type { BadgeTone, Palette } from "./taskUi"
 
 interface ScannedFile {
   path: string
@@ -75,32 +84,43 @@ const DEFAULT_EXTENSIONS = "mkv,mp4,avi,webm"
 const MAX_SCAN_DEPTH = 3
 const MAX_SCAN_FILES = 500
 
-const statusColor = (
-  status: string,
-): "neutral" | "info" | "warning" | "success" | "danger" => {
+const watcherTone = (status: string): BadgeTone => {
   switch (status) {
-    case "pending":
-      return "neutral"
-    case "downloading":
-    case "uploading":
-      return "info"
-    case "encoding":
-    case "validating":
-      return "warning"
-    case "ready":
-    case "queued":
-      return "info"
-    case "completed":
+    case "rejected":
+      return "rose"
     case "done":
-      return "success"
-    case "failed":
-    case "cancelled":
-    case "canceled":
-      return "danger"
+      return "emerald"
+    case "queued":
+      return "blue"
+    case "ready":
+      return "sky"
+    case "waiting":
+    case "paused":
+    case "validating":
+      return "amber"
     default:
       return "neutral"
   }
 }
+
+const separatePath = (path: string) => {
+  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+  if (index < 0) {
+    return { name: path, dir: "/" }
+  }
+  return {
+    name: path.slice(index + 1) || path,
+    dir: path.slice(0, index + 1) || "/",
+  }
+}
+
+const watcherCountItems: { key: string; label: string; tone: BadgeTone }[] = [
+  { key: "waiting", label: "watcher_waiting", tone: "neutral" },
+  { key: "ready", label: "watcher_ready", tone: "sky" },
+  { key: "queued", label: "watcher_queued", tone: "blue" },
+  { key: "done", label: "watcher_done", tone: "emerald" },
+  { key: "rejected", label: "watcher_rejected", tone: "rose" },
+]
 
 const EncodeBatch = () => {
   const t = useT()
@@ -140,9 +160,61 @@ const EncodeBatch = () => {
   const [retryingItemId, setRetryingItemId] = createSignal(0)
   const [deletingItemId, setDeletingItemId] = createSignal(0)
   const [clearingItems, setClearingItems] = createSignal(false)
+  const [selectedPaths, setSelectedPaths] = createSignal<Set<string>>(new Set())
+  const [watcherFilter, setWatcherFilter] = createSignal("")
+  const [watcherShowAll, setWatcherShowAll] = createSignal(false)
   // After the server reports its per-user job quota (HTTP 429), wait before
   // retrying so a large batch drains automatically instead of flooding it.
   let retryAt = 0
+
+  const { colorMode } = useColorMode()
+  const palette = createMemo<Palette>(() =>
+    colorMode() === "light" ? lightPalette : darkPalette,
+  )
+  const p = palette
+  const cssVars = () => taskCssVars(p())
+
+  const selectedFiles = () =>
+    files().filter((file) => selectedPaths().has(file.path))
+  const allSelected = () =>
+    files().length > 0 &&
+    files().every((file) => selectedPaths().has(file.path))
+  const toggleFile = (path: string) => {
+    setSelectedPaths((prev) => {
+      const next = new Set(prev)
+      if (next.has(path)) {
+        next.delete(path)
+      } else {
+        next.add(path)
+      }
+      return next
+    })
+  }
+  const toggleSelectAll = () => {
+    setSelectedPaths(
+      allSelected()
+        ? new Set<string>()
+        : new Set(files().map((file) => file.path)),
+    )
+  }
+
+  const filteredWatcherItems = () => {
+    const filter = watcherFilter()
+    if (!filter) return watcherItems()
+    return watcherItems().filter((item) =>
+      filter === "waiting"
+        ? item.status === "waiting" || item.status === "validating"
+        : item.status === filter,
+    )
+  }
+  const visibleWatcherItems = () => {
+    const list = filteredWatcherItems()
+    return watcherShowAll() ? list : list.slice(0, 4)
+  }
+  const toggleWatcherFilter = (key: string) => {
+    setWatcherFilter((prev) => (prev === key ? "" : key))
+    setWatcherShowAll(false)
+  }
 
   const sameDir = () =>
     standardizePath(inputDir()) === standardizePath(outputDir())
@@ -202,11 +274,13 @@ const EncodeBatch = () => {
     setScanning(true)
     setScanned(false)
     setFiles([])
+    setSelectedPaths(new Set<string>())
     setPending([])
     setResults({})
     try {
       await walk(root, 0)
       setFiles(found)
+      setSelectedPaths(new Set(found.map((file) => file.path)))
       if (capped) {
         notify.info(
           t("manage.encode_batch.limit_reached", { count: MAX_SCAN_FILES }),
@@ -216,6 +290,7 @@ const EncodeBatch = () => {
       }
     } catch (e) {
       setFiles(found)
+      setSelectedPaths(new Set(found.map((file) => file.path)))
       notify.error(e instanceof Error ? e.message : String(e))
     } finally {
       setScanned(true)
@@ -285,8 +360,9 @@ const EncodeBatch = () => {
   }
 
   const startAll = async () => {
-    if (files().length === 0) {
-      notify.warning(t("manage.encode_batch.no_files"))
+    const targets = selectedFiles()
+    if (targets.length === 0) {
+      notify.warning(t("manage.encode_batch.no_files_selected"))
       return
     }
     if (sameDir() && !deleteSource()) {
@@ -296,7 +372,7 @@ const EncodeBatch = () => {
     retryAt = 0
     const dstDir = standardizePath(outputDir())
     const profile = buildProfile()
-    setPending(files().map((file) => ({ path: file.path, dstDir, profile })))
+    setPending(targets.map((file) => ({ path: file.path, dstDir, profile })))
     await flushPending()
   }
 
@@ -592,405 +668,1002 @@ const EncodeBatch = () => {
     }
   })
 
-  const headerProps = {
-    fontWeight: "bold",
-    fontSize: "$sm",
-    color: "$neutral11",
+  const fileTone = (file: ScannedFile): BadgeTone | undefined => {
+    const result = results()[file.path]
+    if (result) {
+      return result.ok ? "emerald" : "rose"
+    }
+    return isPending(file.path) ? "amber" : undefined
+  }
+
+  const fileBorder = (file: ScannedFile) => {
+    const tone = fileTone(file)
+    return tone ? statusBorderColor(tone, p()) : p().borderSoft
+  }
+
+  const fileError = (file: ScannedFile) => {
+    const result = results()[file.path]
+    return result && !result.ok && result.message ? result.message : ""
   }
 
   return (
-    <VStack w="$full" alignItems="start" spacing="$4" maxW="1000px">
-      <Heading size="lg">{t("manage.encode_batch.title")}</Heading>
-      <Text fontSize="$sm" color="$neutral11">
-        {t("manage.encode_batch.desc")}
-      </Text>
-
-      <VStack
+    <Box
+      w="$full"
+      maxW="1152px"
+      mx="auto"
+      style={cssVars() as any}
+      css={{
+        "& .hope-input": {
+          height: "36px",
+          minHeight: "36px",
+          padding: "0 10px",
+          fontSize: "12px",
+          borderRadius: "8px",
+          backgroundColor: "var(--eb-input)",
+          border: "1px solid var(--eb-border)",
+          color: "var(--eb-text)",
+        },
+        "& .hope-input:focus": {
+          borderColor: "var(--eb-indigo)",
+        },
+        "& #encode-batch-extensions, & #encode-batch-crf": {
+          fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+          fontWeight: 500,
+        },
+        "& .hope-select__trigger": {
+          height: "36px",
+          minHeight: "36px",
+          padding: "0 10px",
+          fontSize: "12px",
+          fontWeight: 500,
+          borderRadius: "8px",
+          backgroundColor: "var(--eb-input)",
+          border: "1px solid var(--eb-border)",
+          color: "var(--eb-text)",
+        },
+        "& .hope-form-label": {
+          marginBottom: "4px",
+          fontSize: "11px",
+          fontWeight: 500,
+          color: "var(--eb-muted)",
+        },
+        "& .hope-icon-button": {
+          width: "36px",
+          height: "36px",
+          minWidth: "36px",
+          minHeight: "36px",
+          borderRadius: "8px",
+          border: "1px solid var(--eb-indigo-border)",
+          backgroundColor: "var(--eb-indigo-bg)",
+          color: "var(--eb-indigo-text)",
+        },
+        "& .hope-checkbox__label": {
+          fontSize: "12px",
+          fontWeight: 500,
+          color: "var(--eb-text-soft)",
+        },
+        "& .hope-switch__label": {
+          fontSize: "14px",
+          fontWeight: 600,
+          color: "var(--eb-text)",
+        },
+      }}
+    >
+      <Box
         w="$full"
-        spacing="$4"
-        p={{ "@initial": "$3", "@md": "$4" }}
-        borderWidth="1px"
-        borderColor="$neutral4"
-        rounded="$lg"
+        display="grid"
+        gridTemplateColumns={{
+          "@initial": "minmax(0, 1fr)",
+          "@xl": "minmax(0, 2fr) minmax(0, 1fr)",
+        }}
+        gap="14px"
+        alignItems="start"
       >
-        <VStack w="$full" alignItems="start" spacing="$2">
-          <Text fontWeight="bold">{t("manage.encode_batch.input_folder")}</Text>
-          <FolderPicker value={inputDir()} onChange={changeInput} />
-        </VStack>
-
-        <VStack w="$full" alignItems="start" spacing="$2">
-          <Text fontWeight="bold">
-            {t("manage.encode_batch.output_folder")}
-          </Text>
-          <FolderPicker value={outputDir()} onChange={setOutputDir} />
-        </VStack>
-
-        <Show when={sameDir()}>
+        <VStack
+          w="$full"
+          minW="0"
+          alignItems="stretch"
+          spacing="12px"
+          p={{ "@initial": "14px", "@sm": "16px" }}
+          bgColor={p().card}
+          borderWidth="1px"
+          borderColor={p().cardBorder}
+          rounded="12px"
+          shadow="$lg"
+        >
           <Box
             w="$full"
-            p="$3"
-            rounded="$md"
-            bgColor="$warning3"
-            color="$warning11"
+            display="grid"
+            gridTemplateColumns={{ "@initial": "1fr", "@sm": "1fr 1fr" }}
+            gap="10px"
           >
-            <Text fontSize="$sm">
-              {t("manage.encode_batch.replace_warning")}
-            </Text>
-            <Show when={!deleteSource()}>
-              <Text fontSize="$sm" fontWeight="bold" mt="$1">
-                {t("manage.encode_batch.delete_source_required")}
+            <VStack alignItems="stretch" spacing="4px">
+              <Text fontSize="12px" fontWeight="600" color={p().textSoft}>
+                {t("manage.encode_batch.input_folder")}
               </Text>
-            </Show>
+              <Box
+                css={{
+                  "& input.hope-input": {
+                    fontFamily:
+                      "ui-monospace, SFMono-Regular, Menlo, monospace",
+                  },
+                }}
+              >
+                <FolderPicker value={inputDir()} onChange={changeInput} />
+              </Box>
+            </VStack>
+            <VStack alignItems="stretch" spacing="4px">
+              <Text fontSize="12px" fontWeight="600" color={p().textSoft}>
+                {t("manage.encode_batch.output_folder")}
+              </Text>
+              <Box
+                css={{
+                  "& input.hope-input": {
+                    fontFamily:
+                      "ui-monospace, SFMono-Regular, Menlo, monospace",
+                  },
+                }}
+              >
+                <FolderPicker value={outputDir()} onChange={setOutputDir} />
+              </Box>
+            </VStack>
           </Box>
-        </Show>
 
-        <HStack w="$full" spacing="$4" flexWrap="wrap" alignItems="flex-end">
-          <Checkbox
-            checked={recursive()}
-            onChange={(e) => setRecursive(e.currentTarget.checked)}
-          >
-            {t("manage.encode_batch.recursive")}
-          </Checkbox>
-          <FormControl
-            w={{ "@initial": "$full", "@sm": "16rem" }}
-            display="flex"
-            flexDirection="column"
-          >
-            <FormLabel for="encode-batch-extensions">
-              {t("manage.encode_batch.extensions")}
-            </FormLabel>
-            <Input
-              id="encode-batch-extensions"
-              value={extensions()}
-              onInput={(e) => setExtensions(e.currentTarget.value)}
-            />
-          </FormControl>
-        </HStack>
-
-        <HStack w="$full" spacing="$3" flexWrap="wrap" alignItems="center">
-          <Button
-            colorScheme="accent"
-            loading={scanning()}
-            disabled={scanning() || starting()}
-            onClick={() => scan()}
-          >
-            {scanning()
-              ? t("manage.encode_batch.scanning")
-              : t("manage.encode_batch.scan")}
-          </Button>
-          <Show when={scanned()}>
-            <Text fontSize="$sm" color="$neutral11">
-              {t("manage.encode_batch.files_found", {
-                count: files().length,
-              })}
-            </Text>
-          </Show>
-          <Show when={pending().length > 0}>
-            <Text fontSize="$sm" color="$neutral11">
-              {t("manage.encode_batch.waiting_slot", {
-                count: pending().length,
-              })}
-            </Text>
-          </Show>
-          <Button
-            loading={starting()}
-            disabled={
-              starting() ||
-              pending().length > 0 ||
-              files().length === 0 ||
-              (sameDir() && !deleteSource())
-            }
-            onClick={() => startAll()}
-          >
-            {t("manage.encode_batch.start")}
-          </Button>
-        </HStack>
-
-        <VStack w="$full" alignItems="start" spacing="$2" pt="$2">
-          <HStack spacing="$3" alignItems="center" flexWrap="wrap">
-            <Checkbox
-              checked={autoEnabled()}
-              onChange={(e) => void onToggleAuto(e.currentTarget.checked)}
+          <Show when={sameDir()}>
+            <HStack
+              w="$full"
+              spacing="8px"
+              alignItems="flex-start"
+              px="12px"
+              py="8px"
+              rounded="8px"
+              borderWidth="1px"
+              borderColor={p().amberBorder}
+              bgColor={p().amberBg}
+              color={p().amberText}
             >
-              {t("manage.encode_batch.auto_encode")}
-            </Checkbox>
-            <Show when={watcherStatus()?.paused_reason}>
-              <Badge colorScheme="warning">
-                {t("manage.encode_batch.watcher_paused")}
-              </Badge>
-            </Show>
-            <Show
-              when={
-                !watcherStatus()?.paused_reason && watcherStatus()?.auto_enabled
-              }
-            >
-              <Badge colorScheme="success">
-                {t("manage.encode_batch.auto_enabled")}
-              </Badge>
-            </Show>
-          </HStack>
-          <Text fontSize="$sm" color="$neutral11">
-            {t("manage.encode_batch.auto_encode_desc")}
-          </Text>
-          <Show when={watcherStatus()}>
-            {(status) => (
-              <VStack w="$full" alignItems="start" spacing="$1">
-                <HStack spacing="$3" flexWrap="wrap">
-                  <Text fontSize="$sm" color="$neutral11">
-                    {t("manage.encode_batch.watcher_last_scan")}:{" "}
-                    {formatWatcherTime(status().last_scan_at)}
-                  </Text>
-                  <Text fontSize="$sm" color="$neutral11">
-                    {t("manage.encode_batch.watcher_next_scan")}:{" "}
-                    {formatWatcherTime(status().next_scan_at)}
-                  </Text>
-                </HStack>
-                <HStack spacing="$2" flexWrap="wrap">
-                  <Badge colorScheme="neutral">
-                    {t("manage.encode_batch.watcher_waiting")}:{" "}
-                    {status().counts?.waiting ?? 0}
-                  </Badge>
-                  <Badge colorScheme="info">
-                    {t("manage.encode_batch.watcher_ready")}:{" "}
-                    {status().counts?.ready ?? 0}
-                  </Badge>
-                  <Badge colorScheme="info">
-                    {t("manage.encode_batch.watcher_queued")}:{" "}
-                    {status().counts?.queued ?? 0}
-                  </Badge>
-                  <Badge colorScheme="success">
-                    {t("manage.encode_batch.watcher_done")}:{" "}
-                    {status().counts?.done ?? 0}
-                  </Badge>
-                  <Badge colorScheme="danger">
-                    {t("manage.encode_batch.watcher_rejected")}:{" "}
-                    {status().counts?.rejected ?? 0}
-                  </Badge>
-                </HStack>
-                <Show when={status().paused_reason === "UNRELIABLE_METADATA"}>
-                  <Text fontSize="$sm" color="$warning11">
-                    {t("manage.encode_batch.watcher_unreliable_metadata")}
-                  </Text>
-                </Show>
-                <Show when={status().last_error}>
+              <VStack alignItems="start" spacing="2px">
+                <Text fontSize="11px" color="inherit" lineHeight="1.6">
+                  {t("manage.encode_batch.replace_warning")}
+                </Text>
+                <Show when={!deleteSource()}>
                   <Text
-                    fontSize="$sm"
-                    color="$danger11"
-                    css={{ wordBreak: "break-all" }}
+                    fontSize="11px"
+                    color="inherit"
+                    fontWeight="600"
+                    lineHeight="1.6"
                   >
-                    {status().last_error}
+                    {t("manage.encode_batch.delete_source_required")}
                   </Text>
                 </Show>
               </VStack>
-            )}
+            </HStack>
           </Show>
-          <HStack spacing="$2" flexWrap="wrap">
-            <Button
-              size="sm"
-              colorScheme="neutral"
-              loading={watcherSaving()}
-              onClick={() => void saveWatcher(autoEnabled())}
-            >
-              {t("manage.encode_batch.watcher_save")}
-            </Button>
-            <Button
-              size="sm"
-              colorScheme="neutral"
-              loading={watcherScanning()}
-              onClick={() => void scanWatcherNow()}
-            >
-              {t("manage.encode_batch.watcher_scan_now")}
-            </Button>
-            <Button
-              size="sm"
-              colorScheme="accent"
-              onClick={() => to("/@manage/tasks/encode")}
-            >
-              {t("manage.encode_batch.view_jobs_on_encode_page")}
-            </Button>
-            <Button
-              size="sm"
-              colorScheme="danger"
-              variant="outline"
-              loading={clearingItems()}
-              disabled={
-                clearingItems() ||
-                !(
-                  (watcherStatus()?.counts?.done ?? 0) +
-                    (watcherStatus()?.counts?.rejected ?? 0) >
-                    0 ||
-                  watcherItems().some(
-                    (i) => i.status === "done" || i.status === "rejected",
-                  )
-                )
-              }
-              onClick={() => void clearFinishedWatcherItems()}
-            >
-              {t("manage.encode_batch.watcher_clear_finished")}
-            </Button>
-          </HStack>
-          <Show when={watcherItems().length > 0}>
-            <VStack w="$full" spacing="$1">
-              <For each={watcherItems()}>
-                {(item) => (
-                  <HStack
-                    w="$full"
-                    spacing="$2"
-                    alignItems="center"
-                    flexWrap="wrap"
-                  >
-                    <Badge colorScheme={statusColor(item.status)}>
-                      {watcherStatusLabel(item.status)}
-                    </Badge>
-                    <Text
-                      fontSize="$sm"
-                      fontFamily="$mono"
-                      css={{ wordBreak: "break-all" }}
-                      flex="1"
-                    >
-                      {item.source_path}
-                    </Text>
-                    <Show when={item.job_status}>
-                      <Text fontSize="$xs" color="$neutral11">
-                        {item.job_status}
-                      </Text>
-                    </Show>
-                    <Show when={item.status === "rejected"}>
-                      <Button
-                        size="xs"
-                        colorScheme="accent"
-                        loading={retryingItemId() === item.id}
-                        onClick={() => void retryWatcherItem(item.id)}
-                      >
-                        {t("manage.encode_batch.watcher_retry")}
-                      </Button>
-                    </Show>
-                    <Show
-                      when={
-                        item.status === "done" || item.status === "rejected"
-                      }
-                    >
-                      <Button
-                        size="xs"
-                        colorScheme="danger"
-                        loading={deletingItemId() === item.id}
-                        onClick={() => void deleteWatcherItem(item.id)}
-                      >
-                        {t("manage.encode_batch.watcher_delete")}
-                      </Button>
-                    </Show>
-                    <Show when={item.last_error}>
-                      <Text
-                        fontSize="$xs"
-                        color="$danger11"
-                        css={{ wordBreak: "break-all" }}
-                      >
-                        {item.last_error}
-                      </Text>
-                    </Show>
-                  </HStack>
-                )}
-              </For>
-            </VStack>
-          </Show>
-        </VStack>
 
-        <Show when={files().length > 0}>
+          <Box
+            w="$full"
+            display="grid"
+            gridTemplateColumns={{ "@initial": "1fr", "@sm": "1fr 1fr" }}
+            gap="10px"
+            alignItems="end"
+          >
+            <Box
+              css={{
+                "& .hope-checkbox": {
+                  width: "100%",
+                  minHeight: "36px",
+                  padding: "0 12px",
+                  gap: "8px",
+                  border: "1px solid var(--eb-border-soft)",
+                  borderRadius: "8px",
+                  backgroundColor: "var(--eb-input)",
+                  boxSizing: "border-box",
+                },
+              }}
+            >
+              <Checkbox
+                checked={recursive()}
+                onChange={(e) => setRecursive(e.currentTarget.checked)}
+              >
+                {t("manage.encode_batch.recursive")}
+              </Checkbox>
+            </Box>
+            <FormControl>
+              <FormLabel for="encode-batch-extensions">
+                {t("manage.encode_batch.extensions")}
+              </FormLabel>
+              <Input
+                id="encode-batch-extensions"
+                value={extensions()}
+                onInput={(e) => setExtensions(e.currentTarget.value)}
+              />
+            </FormControl>
+          </Box>
+
+          <Box
+            w="$full"
+            display="flex"
+            flexWrap="wrap"
+            alignItems="center"
+            justifyContent="space-between"
+            gap="8px"
+            p="8px"
+            rounded="8px"
+            borderWidth="1px"
+            borderColor={p().borderSoft}
+            bgColor={p().actionBar}
+          >
+            <HStack spacing="10px" alignItems="center" flexWrap="wrap">
+              <Button
+                size="sm"
+                colorScheme="accent"
+                variant="solid"
+                loading={scanning()}
+                disabled={scanning() || starting()}
+                onClick={() => scan()}
+              >
+                {scanning()
+                  ? t("manage.encode_batch.scanning")
+                  : t("manage.encode_batch.scan")}
+              </Button>
+              <Show when={scanned()}>
+                <Text fontSize="12px" fontWeight="500" color={p().textSoft}>
+                  {t("manage.encode_batch.files_found", {
+                    count: files().length,
+                  })}
+                </Text>
+              </Show>
+              <Show when={pending().length > 0}>
+                <Text fontSize="12px" color={p().muted}>
+                  {t("manage.encode_batch.waiting_slot", {
+                    count: pending().length,
+                  })}
+                </Text>
+              </Show>
+            </HStack>
+            <Button
+              size="sm"
+              colorScheme="info"
+              variant="solid"
+              w={{ "@initial": "$full", "@sm": "auto" }}
+              loading={starting()}
+              disabled={
+                starting() ||
+                pending().length > 0 ||
+                selectedPaths().size === 0 ||
+                (sameDir() && !deleteSource())
+              }
+              onClick={() => startAll()}
+            >
+              {t("manage.encode_batch.start")}
+            </Button>
+          </Box>
+
           <VStack
             w="$full"
-            spacing="$1"
-            p="$1"
-            shadow="$md"
-            rounded="$lg"
-            overflowX="auto"
+            alignItems="stretch"
+            spacing="12px"
+            borderTopWidth="1px"
+            borderColor={p().borderSoft}
+            pt="14px"
           >
-            <HStack w="$full" minW="640px" spacing="$2" p="$2">
-              <Text flex="1" {...headerProps}>
-                {t("global.name")}
-              </Text>
-              <Text w="6rem" {...headerProps}>
-                {t("manage.encode_batch.size")}
-              </Text>
-              <Text w="12rem" {...headerProps}>
-                {t("manage.encode_batch.result")}
-              </Text>
-            </HStack>
-            <For each={files()}>
-              {(file) => (
-                <HStack
-                  w="$full"
-                  minW="640px"
-                  spacing="$2"
-                  p="$2"
-                  alignItems="center"
-                  borderTopWidth="1px"
-                  borderColor="$neutral4"
+            <HStack
+              w="$full"
+              alignItems="center"
+              justifyContent="space-between"
+              gap="8px"
+              flexWrap="wrap"
+            >
+              <Box
+                css={{
+                  "& .hope-switch": {
+                    gap: "10px",
+                  },
+                }}
+              >
+                <Switch
+                  labelPlacement="end"
+                  checked={autoEnabled()}
+                  onChange={(e) => void onToggleAuto(e.currentTarget.checked)}
                 >
-                  <VStack flex="1" alignItems="start" spacing="0">
-                    <Text fontSize="$sm" fontWeight="bold">
-                      {file.name}
+                  {t("manage.encode_batch.auto_encode")}
+                </Switch>
+              </Box>
+            </HStack>
+
+            <Show when={watcherStatus()}>
+              {(status) => (
+                <VStack w="$full" alignItems="stretch" spacing="10px">
+                  <Box
+                    w="$full"
+                    display="grid"
+                    gridTemplateColumns={{
+                      "@initial": "1fr",
+                      "@sm": "1fr 1fr",
+                    }}
+                    gap={{ "@initial": "6px", "@sm": "12px" }}
+                    px="12px"
+                    py="8px"
+                    rounded="8px"
+                    borderWidth="1px"
+                    borderColor={p().cardBorder}
+                    bgColor={p().input}
+                    fontSize="11px"
+                  >
+                    <HStack
+                      alignItems="center"
+                      justifyContent={{
+                        "@initial": "space-between",
+                        "@sm": "flex-start",
+                      }}
+                      gap="8px"
+                    >
+                      <HStack
+                        spacing="6px"
+                        alignItems="center"
+                        color={p().muted}
+                      >
+                        <Text fontSize="11px" color={p().muted}>
+                          {t("manage.encode_batch.watcher_last_scan")}:
+                        </Text>
+                      </HStack>
+                      <Text
+                        fontSize="11px"
+                        fontFamily="$mono"
+                        color={p().textSoft}
+                      >
+                        {formatWatcherTime(status().last_scan_at)}
+                      </Text>
+                    </HStack>
+                    <HStack
+                      alignItems="center"
+                      justifyContent={{
+                        "@initial": "space-between",
+                        "@sm": "flex-end",
+                      }}
+                      gap="8px"
+                    >
+                      <Text fontSize="11px" color={p().muted}>
+                        {t("manage.encode_batch.watcher_next_scan")}:
+                      </Text>
+                      <Text
+                        fontSize="11px"
+                        fontFamily="$mono"
+                        color={p().textSoft}
+                      >
+                        {formatWatcherTime(status().next_scan_at)}
+                      </Text>
+                    </HStack>
+                  </Box>
+
+                  <HStack w="$full" spacing="6px" flexWrap="wrap">
+                    <For each={watcherCountItems}>
+                      {(item) => {
+                        const c = toneStyles(item.tone, p())
+                        return (
+                          <Box
+                            as="button"
+                            type="button"
+                            display="inline-flex"
+                            alignItems="center"
+                            gap="6px"
+                            px="8px"
+                            py="2px"
+                            rounded="6px"
+                            borderWidth="1px"
+                            borderColor={c.border}
+                            bgColor={c.bg}
+                            color={c.text}
+                            fontSize="10px"
+                            fontWeight="700"
+                            letterSpacing="0.025em"
+                            textTransform="uppercase"
+                            lineHeight="1.4"
+                            cursor="pointer"
+                            opacity={watcherFilter() === item.key ? 1 : 0.9}
+                            boxShadow={
+                              watcherFilter() === item.key
+                                ? `0 0 0 2px ${c.border}`
+                                : undefined
+                            }
+                            _hover={{ opacity: 1 }}
+                            onClick={() => toggleWatcherFilter(item.key)}
+                          >
+                            {t(`manage.encode_batch.${item.label}`)}:{" "}
+                            {status().counts?.[item.key] ?? 0}
+                          </Box>
+                        )
+                      }}
+                    </For>
+                  </HStack>
+
+                  <Show when={status().paused_reason === "UNRELIABLE_METADATA"}>
+                    <Text fontSize="11px" color={p().amberText}>
+                      {t("manage.encode_batch.watcher_unreliable_metadata")}
                     </Text>
+                  </Show>
+                  <Show when={status().last_error}>
                     <Text
-                      fontSize="$xs"
-                      color="$neutral11"
-                      fontFamily="$mono"
+                      fontSize="11px"
+                      color={p().roseText}
                       css={{ wordBreak: "break-all" }}
                     >
-                      {file.path}
+                      {status().last_error}
                     </Text>
-                  </VStack>
-                  <Text w="6rem" fontSize="$sm">
-                    {getFileSize(file.size)}
-                  </Text>
-                  <Box w="12rem">
-                    <Show
-                      when={results()[file.path]}
-                      fallback={
-                        <Show when={isPending(file.path)}>
-                          <Badge colorScheme="neutral">
-                            {t("manage.encode_batch.waiting")}
-                          </Badge>
-                        </Show>
-                      }
-                    >
-                      {(result) => (
-                        <VStack alignItems="start" spacing="0">
-                          <Badge
-                            colorScheme={result().ok ? "success" : "danger"}
-                            title={result().message}
+                  </Show>
+                </VStack>
+              )}
+            </Show>
+
+            <TaskButtonRow>
+              <Button
+                size="sm"
+                colorScheme="neutral"
+                minW="0"
+                loading={watcherSaving()}
+                onClick={() => void saveWatcher(autoEnabled())}
+              >
+                <Box
+                  as="span"
+                  css={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t("manage.encode_batch.watcher_save")}
+                </Box>
+              </Button>
+              <Button
+                size="sm"
+                colorScheme="neutral"
+                minW="0"
+                loading={watcherScanning()}
+                onClick={() => void scanWatcherNow()}
+              >
+                <Box
+                  as="span"
+                  css={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t("manage.encode_batch.watcher_scan_now")}
+                </Box>
+              </Button>
+              <Button
+                size="sm"
+                colorScheme="accent"
+                minW="0"
+                onClick={() => to("/@manage/tasks/encode")}
+              >
+                <Box
+                  as="span"
+                  css={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t("manage.encode_batch.view_jobs_on_encode_page")}
+                </Box>
+              </Button>
+              <Button
+                size="sm"
+                colorScheme="danger"
+                variant="outline"
+                minW="0"
+                loading={clearingItems()}
+                disabled={
+                  clearingItems() ||
+                  !(
+                    (watcherStatus()?.counts?.done ?? 0) +
+                      (watcherStatus()?.counts?.rejected ?? 0) >
+                      0 ||
+                    watcherItems().some(
+                      (i) => i.status === "done" || i.status === "rejected",
+                    )
+                  )
+                }
+                onClick={() => void clearFinishedWatcherItems()}
+              >
+                <Box
+                  as="span"
+                  css={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t("manage.encode_batch.watcher_clear_finished")}
+                </Box>
+              </Button>
+            </TaskButtonRow>
+
+            <Show when={watcherItems().length > 0}>
+              <VStack w="$full" alignItems="stretch" spacing="8px" pt="4px">
+                <For each={visibleWatcherItems()}>
+                  {(item) => {
+                    const path = separatePath(item.source_path)
+                    return (
+                      <VStack
+                        w="$full"
+                        alignItems="stretch"
+                        spacing="0"
+                        p="10px"
+                        rounded="8px"
+                        borderWidth="1px"
+                        borderColor={statusBorderColor(
+                          watcherTone(item.status),
+                          p(),
+                        )}
+                        bgColor={p().panel}
+                        title={watcherStatusLabel(item.status)}
+                      >
+                        <HStack
+                          w="$full"
+                          alignItems="center"
+                          justifyContent="space-between"
+                          gap="8px"
+                          flexWrap="wrap"
+                        >
+                          <Box />
+                          <HStack
+                            spacing="6px"
+                            alignItems="center"
+                            flexShrink={0}
                           >
-                            {result().ok
-                              ? t("manage.encode_batch.queued")
-                              : t("manage.encode_batch.failed")}
-                          </Badge>
-                          <Show when={!result().ok && result().message}>
+                            <Show when={item.status === "rejected"}>
+                              <Button
+                                size="xs"
+                                colorScheme="accent"
+                                loading={retryingItemId() === item.id}
+                                onClick={() => void retryWatcherItem(item.id)}
+                              >
+                                {t("manage.encode_batch.watcher_retry")}
+                              </Button>
+                            </Show>
+                            <Show
+                              when={
+                                item.status === "done" ||
+                                item.status === "rejected"
+                              }
+                            >
+                              <Button
+                                size="xs"
+                                colorScheme="danger"
+                                loading={deletingItemId() === item.id}
+                                onClick={() => void deleteWatcherItem(item.id)}
+                              >
+                                {t("manage.encode_batch.watcher_delete")}
+                              </Button>
+                            </Show>
+                          </HStack>
+                        </HStack>
+                        <VStack
+                          alignItems="stretch"
+                          spacing="2px"
+                          mt="6px"
+                          minW="0"
+                        >
+                          <Text
+                            fontSize="12px"
+                            fontWeight="500"
+                            color={p().text}
+                            title={item.source_path}
+                            css={{ wordBreak: "break-all" }}
+                          >
+                            {path.name}
+                          </Text>
+                          <HStack
+                            alignItems="center"
+                            justifyContent="space-between"
+                            gap="8px"
+                            minW="0"
+                          >
                             <Text
-                              fontSize="$xs"
-                              color="$danger11"
-                              title={result().message}
+                              fontSize="11px"
+                              fontFamily="$mono"
+                              color={p().subtle}
+                              minW="0"
+                              title={item.source_path}
+                              css={{
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {path.dir}
+                            </Text>
+                            <Text
+                              fontSize="11px"
+                              fontFamily="$mono"
+                              fontWeight="500"
+                              color={p().muted}
+                              flexShrink={0}
+                            >
+                              {getFileSize(item.source_size)}
+                            </Text>
+                          </HStack>
+                        </VStack>
+                        <Show when={item.last_error}>
+                          <HStack
+                            spacing="6px"
+                            alignItems="flex-start"
+                            mt="8px"
+                            px="10px"
+                            py="6px"
+                            rounded="6px"
+                            borderWidth="1px"
+                            borderColor={p().roseBorderSoft}
+                            bgColor={p().roseDeep}
+                            color={p().roseText}
+                            fontSize="11px"
+                            lineHeight="1.4"
+                          >
+                            <Text
+                              fontSize="11px"
+                              color="inherit"
+                              css={{ wordBreak: "break-words" }}
+                            >
+                              {item.last_error}
+                            </Text>
+                          </HStack>
+                        </Show>
+                      </VStack>
+                    )
+                  }}
+                </For>
+                <Show when={filteredWatcherItems().length > 4}>
+                  <Button
+                    variant="outline"
+                    colorScheme="neutral"
+                    size="sm"
+                    w="$full"
+                    onClick={() => setWatcherShowAll((value) => !value)}
+                  >
+                    {watcherShowAll()
+                      ? t("manage.encode_batch.watcher_show_less")
+                      : t("manage.encode_batch.watcher_show_all", {
+                          count: filteredWatcherItems().length,
+                        })}
+                  </Button>
+                </Show>
+              </VStack>
+            </Show>
+          </VStack>
+
+          <Show when={files().length > 0}>
+            <VStack
+              w="$full"
+              alignItems="stretch"
+              spacing="8px"
+              borderTopWidth="1px"
+              borderColor={p().borderSoft}
+              pt="14px"
+            >
+              <HStack
+                w="$full"
+                alignItems="center"
+                justifyContent="space-between"
+                gap="8px"
+                flexWrap="wrap"
+              >
+                <HStack spacing="8px" alignItems="center" flexWrap="wrap">
+                  <Text
+                    as="h3"
+                    fontSize="12px"
+                    fontWeight="600"
+                    letterSpacing="0.05em"
+                    textTransform="uppercase"
+                    color={p().textSoft}
+                  >
+                    {t("manage.encode_batch.scanned_files", {
+                      count: files().length,
+                    })}
+                  </Text>
+                  <Text fontSize="11px" color={p().subtle}>
+                    {t("manage.encode_batch.selected_count", {
+                      count: selectedPaths().size,
+                    })}
+                  </Text>
+                </HStack>
+                <Button
+                  variant="ghost"
+                  colorScheme="neutral"
+                  size="xs"
+                  onClick={toggleSelectAll}
+                >
+                  {allSelected()
+                    ? t("manage.encode_batch.deselect_all")
+                    : t("manage.encode_batch.select_all")}
+                </Button>
+              </HStack>
+
+              <VStack
+                w="$full"
+                spacing="0"
+                borderWidth="1px"
+                borderColor={p().cardBorder}
+                rounded="8px"
+                overflow="hidden"
+                bgColor={p().input}
+              >
+                <Box
+                  w="$full"
+                  display={{ "@initial": "none", "@md": "grid" }}
+                  gridTemplateColumns="minmax(0,1fr) 84px 140px"
+                  gap="12px"
+                  alignItems="center"
+                  px="12px"
+                  py="8px"
+                  borderBottomWidth="1px"
+                  borderColor={p().cardBorder}
+                  bgColor={p().headerRow}
+                  fontSize="11px"
+                  fontWeight="600"
+                  textTransform="uppercase"
+                  letterSpacing="0.05em"
+                  color={p().muted}
+                >
+                  <Text fontSize="11px" fontWeight="600" color={p().muted}>
+                    {t("manage.encode_batch.col_file")}
+                  </Text>
+                  <Text
+                    fontSize="11px"
+                    fontWeight="600"
+                    color={p().muted}
+                    textAlign="right"
+                  >
+                    {t("manage.encode_batch.size")}
+                  </Text>
+                  <Text
+                    fontSize="11px"
+                    fontWeight="600"
+                    color={p().muted}
+                    textAlign="right"
+                  >
+                    {t("manage.encode_batch.result")}
+                  </Text>
+                </Box>
+                <For each={files()}>
+                  {(file, index) => (
+                    <Box
+                      w="$full"
+                      px="12px"
+                      py="10px"
+                      cursor="pointer"
+                      borderTopWidth={index() === 0 ? "0" : "1px"}
+                      borderLeftWidth="2px"
+                      borderColor={p().borderSoft}
+                      css={{ borderLeftColor: fileBorder(file) }}
+                      _hover={{ bgColor: p().rowHover }}
+                      onClick={() => toggleFile(file.path)}
+                    >
+                      <HStack
+                        display={{ "@initial": "flex", "@md": "none" }}
+                        alignItems="flex-start"
+                        spacing="10px"
+                      >
+                        <Box
+                          pt="2px"
+                          flexShrink={0}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Checkbox
+                            checked={selectedPaths().has(file.path)}
+                            aria-label={file.name}
+                            onChange={() => toggleFile(file.path)}
+                          />
+                        </Box>
+                        <VStack
+                          alignItems="stretch"
+                          spacing="4px"
+                          minW="0"
+                          flex="1"
+                        >
+                          <Text
+                            fontSize="12px"
+                            fontWeight="500"
+                            lineHeight="1.4"
+                            color={p().text}
+                            title={file.path}
+                            css={{ wordBreak: "break-all" }}
+                          >
+                            {file.name}
+                          </Text>
+                          <HStack
+                            alignItems="center"
+                            justifyContent="space-between"
+                            gap="8px"
+                            minW="0"
+                          >
+                            <Text
+                              fontSize="10px"
+                              fontFamily="$mono"
+                              color={p().subtle}
+                              minW="0"
+                              title={file.path}
+                              css={{
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {file.path}
+                            </Text>
+                            <HStack
+                              spacing="8px"
+                              alignItems="center"
+                              flexShrink={0}
+                            >
+                              <Text
+                                fontSize="11px"
+                                fontFamily="$mono"
+                                fontWeight="500"
+                                color={p().textSoft}
+                              >
+                                {getFileSize(file.size)}
+                              </Text>
+                            </HStack>
+                          </HStack>
+                          <Show when={fileError(file)}>
+                            <Text
+                              fontSize="10px"
+                              color={p().roseText}
                               css={{ wordBreak: "break-all" }}
                             >
-                              {result().message}
+                              {fileError(file)}
                             </Text>
                           </Show>
                         </VStack>
-                      )}
-                    </Show>
-                  </Box>
-                </HStack>
-              )}
-            </For>
-          </VStack>
-        </Show>
+                      </HStack>
 
-        <Show when={scanned() && files().length === 0}>
-          <Text color="$neutral11">{t("manage.encode_batch.no_files")}</Text>
-        </Show>
+                      <Box
+                        display={{ "@initial": "none", "@md": "grid" }}
+                        gridTemplateColumns="minmax(0,1fr) 84px 140px"
+                        gap="12px"
+                        alignItems="center"
+                      >
+                        <HStack spacing="10px" alignItems="center" minW="0">
+                          <Box
+                            flexShrink={0}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <Checkbox
+                              checked={selectedPaths().has(file.path)}
+                              aria-label={file.name}
+                              onChange={() => toggleFile(file.path)}
+                            />
+                          </Box>
+                          <VStack
+                            spacing="0"
+                            minW="0"
+                            alignItems="stretch"
+                            flex="1"
+                          >
+                            <Text
+                              fontSize="12px"
+                              fontWeight="500"
+                              color={p().text}
+                              title={file.path}
+                              css={{
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {file.name}
+                            </Text>
+                            <Text
+                              fontSize="11px"
+                              fontFamily="$mono"
+                              color={p().subtle}
+                              title={file.path}
+                              css={{
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {file.path}
+                            </Text>
+                          </VStack>
+                        </HStack>
+                        <Text
+                          fontSize="12px"
+                          fontFamily="$mono"
+                          color={p().textSoft}
+                          textAlign="right"
+                        >
+                          {getFileSize(file.size)}
+                        </Text>
+                        <VStack alignItems="flex-end" spacing="2px" minW="0">
+                          <Show when={fileError(file)}>
+                            <Text
+                              fontSize="10px"
+                              color={p().roseText}
+                              textAlign="right"
+                              title={fileError(file)}
+                              css={{ wordBreak: "break-all" }}
+                            >
+                              {fileError(file)}
+                            </Text>
+                          </Show>
+                        </VStack>
+                      </Box>
+                    </Box>
+                  )}
+                </For>
+              </VStack>
+            </VStack>
+          </Show>
 
-        <VStack w="$full" alignItems="start" spacing="$3" pt="$2">
-          <Heading size="lg">{t("manage.encode_batch.profile")}</Heading>
-          <HStack w="$full" spacing="$3" flexWrap="wrap" alignItems="flex-end">
-            <FormControl w="10rem">
+          <Show when={scanned() && files().length === 0}>
+            <Text color={p().muted} fontSize="12px">
+              {t("manage.encode_batch.no_files")}
+            </Text>
+          </Show>
+        </VStack>
+
+        <VStack
+          w="$full"
+          minW="0"
+          alignItems="stretch"
+          spacing="0"
+          p={{ "@initial": "14px", "@sm": "16px" }}
+          bgColor={p().card}
+          borderWidth="1px"
+          borderColor={p().cardBorder}
+          rounded="12px"
+          shadow="$lg"
+          position={{ "@initial": "static", "@xl": "sticky" }}
+          top="16px"
+        >
+          <HStack
+            w="$full"
+            alignItems="center"
+            justifyContent="space-between"
+            gap="8px"
+            pb="10px"
+            mb="12px"
+            borderBottomWidth="1px"
+            borderColor={p().borderSoft}
+          >
+            <HStack spacing="8px" alignItems="center">
+              <Text as="h2" fontSize="14px" fontWeight="700" color={p().text}>
+                {t("manage.encode_batch.profile")}
+              </Text>
+            </HStack>
+            <Box
+              as="span"
+              display="inline-flex"
+              alignItems="center"
+              gap="4px"
+              px="8px"
+              py="2px"
+              rounded="6px"
+              borderWidth="1px"
+              borderColor={p().border}
+              bgColor={p().btnSecondaryBg}
+              color={p().textSoft}
+              fontSize="10px"
+              fontWeight="500"
+            >
+              {usesGpuNow()
+                ? t("manage.encode_batch.profile_gpu")
+                : t("manage.encode_batch.profile_cpu")}
+            </Box>
+          </HStack>
+
+          <Box
+            w="$full"
+            display="grid"
+            gridTemplateColumns="repeat(2, minmax(0, 1fr))"
+            gap="10px"
+          >
+            <FormControl>
               <FormLabel for="encode-batch-codec">
                 {t("manage.encode_batch.codec")}
               </FormLabel>
@@ -998,10 +1671,10 @@ const EncodeBatch = () => {
                 value={codec()}
                 onChange={changeCodec}
                 options={codecOptions()}
+                ariaLabel={t("manage.encode_batch.codec")}
               />
             </FormControl>
-
-            <FormControl w="10rem">
+            <FormControl>
               <FormLabel for="encode-batch-encoder">
                 {t("manage.encode_batch.video_encoder")}
               </FormLabel>
@@ -1009,10 +1682,10 @@ const EncodeBatch = () => {
                 value={videoEncoder()}
                 onChange={setVideoEncoder}
                 options={encoderOptions()}
+                ariaLabel={t("manage.encode_batch.video_encoder")}
               />
             </FormControl>
-
-            <FormControl w="8rem">
+            <FormControl>
               <FormLabel for="encode-batch-crf">
                 {usesGpuNow()
                   ? t("manage.encode_batch.gpu_cq")
@@ -1037,8 +1710,7 @@ const EncodeBatch = () => {
                 }}
               />
             </FormControl>
-
-            <FormControl w="10rem">
+            <FormControl>
               <FormLabel for="encode-batch-preset">
                 {t("manage.encode_batch.preset")}
               </FormLabel>
@@ -1050,9 +1722,15 @@ const EncodeBatch = () => {
                   { value: "medium", label: "medium" },
                   { value: "slow", label: "slow" },
                 ]}
+                ariaLabel={t("manage.encode_batch.preset")}
               />
               <Show when={presetHint() !== undefined}>
-                <Text fontSize="$xs" color="$neutral11">
+                <Text
+                  mt="4px"
+                  fontSize="10px"
+                  fontFamily="$mono"
+                  color={p().muted}
+                >
                   {t("manage.encode_batch.preset_hint", {
                     preset: preset(),
                     resolved: String(presetHint()),
@@ -1060,8 +1738,7 @@ const EncodeBatch = () => {
                 </Text>
               </Show>
             </FormControl>
-
-            <FormControl w="10rem">
+            <FormControl>
               <FormLabel for="encode-batch-audio">
                 {t("manage.encode_batch.audio_mode")}
               </FormLabel>
@@ -1074,10 +1751,10 @@ const EncodeBatch = () => {
                   { value: "all", label: "all" },
                   { value: "none", label: "none" },
                 ]}
+                ariaLabel={t("manage.encode_batch.audio_mode")}
               />
             </FormControl>
-
-            <FormControl w="10rem">
+            <FormControl>
               <FormLabel for="encode-batch-subtitle">
                 {t("manage.encode_batch.subtitle_mode")}
               </FormLabel>
@@ -1089,26 +1766,57 @@ const EncodeBatch = () => {
                   { value: "soft", label: "soft" },
                   { value: "none", label: "none" },
                 ]}
+                ariaLabel={t("manage.encode_batch.subtitle_mode")}
               />
             </FormControl>
+          </Box>
 
+          <Box
+            mt="12px"
+            css={{
+              "& .hope-checkbox": {
+                width: "100%",
+                minHeight: "36px",
+                padding: "0 12px",
+                gap: "8px",
+                border: "1px solid var(--eb-border-soft)",
+                borderRadius: "8px",
+                backgroundColor: "var(--eb-input)",
+                boxSizing: "border-box",
+              },
+            }}
+          >
             <Checkbox
               checked={deleteSource()}
               onChange={(e) => setDeleteSource(e.currentTarget.checked)}
             >
               {t("manage.encode_batch.delete_source")}
             </Checkbox>
-          </HStack>
+          </Box>
+
           <Show when={codec() === "av1" && !gpuAvailable()}>
-            <Text fontSize="$xs" color="$warning11">
-              {t("manage.encode_batch.gpu_unavailable_hint", {
-                reason: capabilities()?.av1_nvenc.reason ?? "",
-              })}
-            </Text>
+            <HStack
+              mt="12px"
+              spacing="8px"
+              alignItems="flex-start"
+              px="12px"
+              py="8px"
+              rounded="8px"
+              borderWidth="1px"
+              borderColor={p().amberBorder}
+              bgColor={p().amberBg}
+              color={p().amberText}
+            >
+              <Text fontSize="11px" color="inherit" lineHeight="1.6">
+                {t("manage.encode_batch.gpu_unavailable_hint", {
+                  reason: capabilities()?.av1_nvenc.reason ?? "",
+                })}
+              </Text>
+            </HStack>
           </Show>
         </VStack>
-      </VStack>
-    </VStack>
+      </Box>
+    </Box>
   )
 }
 

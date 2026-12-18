@@ -1,21 +1,19 @@
 import {
+  Box,
   Button,
   Checkbox,
-  Flex,
-  Heading,
   HStack,
   Input,
-  Spacer,
   Text,
   VStack,
 } from "@hope-ui/solid"
 import {
-  batch,
   createEffect,
   createMemo,
   createSignal,
   For,
   JSX,
+  on,
   onCleanup,
   Show,
 } from "solid-js"
@@ -23,7 +21,14 @@ import { Paginator } from "~/components"
 import { useFetch, useT } from "~/hooks"
 import { PEmptyResp, PResp, TaskInfo } from "~/types"
 import { handleResp, notify, r } from "~/utils"
-import { TaskCol, cols, Task, TaskOrderBy, TaskLocal } from "./Task"
+import { Task, TaskLocal } from "./Task"
+import {
+  TaskButtonRow,
+  TaskCard,
+  TaskSectionTitle,
+  TaskToolbar,
+  useTaskPalette,
+} from "./taskUi"
 import { me } from "~/store"
 
 export interface TaskNameAnalyzer {
@@ -37,6 +42,10 @@ export interface TasksProps {
   done: string
   nameAnalyzer: TaskNameAnalyzer
   canRetry?: boolean
+  /** Called by the Running section when the set of active task ids changes. */
+  onTasksChanged?: () => void
+  /** Ticked by TypeTasks to ask the Completed section to refresh. */
+  refreshTrigger?: () => number
 }
 
 export interface TaskViewAttribute {
@@ -55,61 +64,25 @@ export interface TaskLocalSetter {
 
 export type TaskAttribute = TaskInfo & TaskViewAttribute & TaskLocalContainer
 
-const undoneStatePriority: Record<number, number> = {
-  1: 0,
-  0: 1,
-  8: 1,
-  9: 1,
-  3: 2,
-  5: 2,
-  6: 2,
-}
+const taskIdSignature = (tasks: { id: string }[]) =>
+  tasks
+    .map((task) => task.id)
+    .sort()
+    .join("|")
 
 export const Tasks = (props: TasksProps) => {
   const t = useT()
+  const p = useTaskPalette()
   const [loading, get] = useFetch((): PResp<TaskInfo[]> =>
     r.get(`/task/${props.type}/${props.done}`),
   )
   const [tasks, setTasks] = createSignal<TaskAttribute[]>([])
-  const [orderBy, setOrderBy] = createSignal<TaskOrderBy>("name")
-  const [orderReverse, setOrderReverse] = createSignal(false)
-  const sorter: Record<TaskOrderBy, (a: TaskInfo, b: TaskInfo) => number> = {
-    name: (a, b) => (a.name > b.name ? 1 : -1),
-    creator: (a, b) =>
-      a.creator === b.creator
-        ? a.id > b.id
-          ? 1
-          : -1
-        : a.creator > b.creator
-          ? 1
-          : -1,
-    state: (a, b) =>
-      a.state === b.state ? (a.id > b.id ? 1 : -1) : a.state > b.state ? 1 : -1,
-    progress: (a, b) =>
-      a.progress === b.progress
-        ? a.id > b.id
-          ? 1
-          : -1
-        : a.progress < b.progress
-          ? 1
-          : -1,
-  }
-  const curSorter = createMemo(() => {
-    return (a: TaskInfo, b: TaskInfo) => {
-      if (props.done === "undone" && orderBy() === "name" && !orderReverse()) {
-        const priorityDelta =
-          (undoneStatePriority[a.state] ?? 3) -
-          (undoneStatePriority[b.state] ?? 3)
-        if (priorityDelta !== 0) {
-          return priorityDelta
-        }
-      }
-      return (orderReverse() ? -1 : 1) * sorter[orderBy()](a, b)
-    }
-  })
+  let hasLoaded = false
+  let pendingAutoRefresh = false
   const refresh = async () => {
     const resp = await get()
     handleResp(resp, (data) => {
+      const prevSignature = taskIdSignature(tasks())
       const fetchTime = new Date().getTime()
       const curFetchTimeMap: Record<string, number> = {}
       const prevFetchTimeMap: Record<string, number | undefined> = {}
@@ -147,15 +120,37 @@ export const Tasks = (props: TasksProps) => {
               local: taskLocal,
             }
           })
-          .sort(curSorter()) ?? [],
+          .sort((a, b) => (a.name > b.name ? 1 : -1)) ?? [],
       )
+      const nextSignature = taskIdSignature(tasks())
+      if (hasLoaded && nextSignature !== prevSignature) {
+        props.onTasksChanged?.()
+      }
+      hasLoaded = true
     })
+    if (pendingAutoRefresh) {
+      pendingAutoRefresh = false
+      void refresh()
+    }
   }
   refresh()
   if (props.done === "undone") {
     const interval = setInterval(refresh, 2000)
     onCleanup(() => clearInterval(interval))
   }
+  createEffect(
+    on(
+      () => props.refreshTrigger?.(),
+      () => {
+        if (loading()) {
+          pendingAutoRefresh = true
+          return
+        }
+        void refresh()
+      },
+      { defer: true },
+    ),
+  )
   const [clearDoneLoading, clearDone] = useFetch((): PEmptyResp =>
     r.post(`/task/${props.type}/clear_done`),
   )
@@ -176,10 +171,9 @@ export const Tasks = (props: TasksProps) => {
       setRegexCompileFailed(true)
     }
   })
-  const [showOnlyMine, setShowOnlyMine] = createSignal(me().role !== 2)
   const taskFilter = createMemo(() => {
     const regex = regexFilter()
-    const mine = showOnlyMine()
+    const mine = me().role !== 2
     return (task: TaskInfo): boolean =>
       regex.test(task.name) && (!mine || task.creator === me().username)
   })
@@ -197,29 +191,31 @@ export const Tasks = (props: TasksProps) => {
         .map((task) => task.local.selected)
         .some(Boolean) && !allSelected(),
   )
-  const selectAll = (v: boolean) =>
+  const selectAll = (v: boolean) => {
+    const matches = taskFilter()
     setTasks(
-      tasks().map((task) => {
-        if (taskFilter()(task)) {
-          task.local.selected = v
-        }
-        return task
-      }),
+      tasks().map((task) =>
+        matches(task)
+          ? { ...task, local: { ...task.local, selected: v } }
+          : task,
+      ),
     )
+  }
   const allExpanded = createMemo(() =>
     filteredTask()
       .map((task) => task.local.expanded)
       .every(Boolean),
   )
-  const expandAll = (v: boolean) =>
+  const expandAll = (v: boolean) => {
+    const matches = taskFilter()
     setTasks(
-      tasks().map((task) => {
-        if (taskFilter()(task)) {
-          task.local.expanded = v
-        }
-        return task
-      }),
+      tasks().map((task) =>
+        matches(task)
+          ? { ...task, local: { ...task.local, expanded: v } }
+          : task,
+      ),
     )
+  }
   const getSelectedId = () =>
     filteredTask()
       .filter((task) => task.local.selected)
@@ -243,198 +239,150 @@ export const Tasks = (props: TasksProps) => {
     const end = start + pageSize
     return filteredTask().slice(start, end)
   })
-  const itemProps = (col: TaskCol) => {
-    return {
-      fontWeight: "bold",
-      fontSize: "$sm",
-      color: "$neutral11",
-      textAlign: col.textAlign as any,
-    }
-  }
-  const itemPropsSort = (col: TaskCol) => {
-    return {
-      cursor: "pointer",
-      onClick: () => {
-        if (orderBy() === col.name) {
-          setOrderReverse(!orderReverse())
-        } else {
-          batch(() => {
-            setOrderBy(col.name as TaskOrderBy)
-            setOrderReverse(false)
-          })
-        }
-        refresh()
-      },
-    }
-  }
   const getLocalSetter = (id: string) => {
     return (l: TaskLocal) =>
-      setTasks(
-        tasks().map((t) => {
-          if (t.id === id) {
-            t.local = l
-          }
-          return t
-        }),
-      )
+      setTasks(tasks().map((t) => (t.id === id ? { ...t, local: l } : t)))
   }
   return (
-    <VStack w="$full" alignItems="start" spacing="$2">
-      <Heading size="lg">{t(`tasks.${props.done}`)}</Heading>
-      <HStack gap="$2" flexWrap="wrap">
-        <Show when={props.done === "done"}>
-          <Button colorScheme="accent" loading={loading()} onClick={refresh}>
-            {t(`global.refresh`)}
+    <TaskCard>
+      <TaskSectionTitle label={t(`tasks.${props.done}`)} />
+      <TaskToolbar>
+        <TaskButtonRow>
+          <Box px="4px" title={t("tasks.select_all")}>
+            <Checkbox
+              aria-label={t("tasks.select_all")}
+              disabled={filteredTask().length === 0}
+              checked={allSelected()}
+              indeterminate={isIndeterminate()}
+              onChange={(e: any) => selectAll(e.target.checked as boolean)}
+            />
+          </Box>
+          <Button
+            size="sm"
+            colorScheme="neutral"
+            disabled={filteredTask().length === 0}
+            onClick={() => expandAll(!allExpanded())}
+          >
+            {allExpanded() ? t(`tasks.fold_all`) : t(`tasks.expand_all`)}
           </Button>
-          <Show when={props.type !== "seed_save"}>
+          <Show when={props.done === "done"}>
             <Button
-              loading={retryFailedLoading()}
+              size="sm"
+              colorScheme="accent"
+              loading={loading()}
+              onClick={refresh}
+            >
+              {t(`global.refresh`)}
+            </Button>
+            <Show when={props.type !== "seed_save"}>
+              <Button
+                size="sm"
+                colorScheme="neutral"
+                loading={retryFailedLoading()}
+                onClick={async () => {
+                  const resp = await retryFailed()
+                  handleResp(resp, () => refresh())
+                }}
+              >
+                {t(`tasks.retry_failed`)}
+              </Button>
+            </Show>
+            <Button
+              size="sm"
+              colorScheme="danger"
+              variant="outline"
+              loading={clearDoneLoading()}
               onClick={async () => {
-                const resp = await retryFailed()
+                const resp = await clearDone()
                 handleResp(resp, () => refresh())
               }}
             >
-              {t(`tasks.retry_failed`)}
+              {t(`global.clear`)}
+            </Button>
+            <Button
+              size="sm"
+              colorScheme="neutral"
+              variant="outline"
+              loading={clearSucceededLoading()}
+              onClick={async () => {
+                const resp = await clearSucceeded()
+                handleResp(resp, () => refresh())
+              }}
+            >
+              {t(`tasks.clear_succeeded`)}
+            </Button>
+          </Show>
+          <Show when={props.canRetry}>
+            <Button
+              size="sm"
+              colorScheme="accent"
+              loading={retrySelectedLoading()}
+              onClick={async () => {
+                const resp = await retrySelected()
+                handleResp(resp, (data) => {
+                  notifyIndividualError(data)
+                  refresh()
+                })
+              }}
+            >
+              {t(`tasks.retry_selected`)}
             </Button>
           </Show>
           <Button
-            colorScheme="danger"
-            loading={clearDoneLoading()}
+            size="sm"
+            colorScheme={props.done === "undone" ? "warning" : "danger"}
+            loading={operateSelectedLoading()}
             onClick={async () => {
-              const resp = await clearDone()
-              handleResp(resp, () => refresh())
-            }}
-          >
-            {t(`global.clear`)}
-          </Button>
-          <Button
-            colorScheme="success"
-            loading={clearSucceededLoading()}
-            onClick={async () => {
-              const resp = await clearSucceeded()
-              handleResp(resp, () => refresh())
-            }}
-          >
-            {t(`tasks.clear_succeeded`)}
-          </Button>
-        </Show>
-        <Show when={props.canRetry}>
-          <Button
-            colorScheme="primary"
-            loading={retrySelectedLoading()}
-            onClick={async () => {
-              const resp = await retrySelected()
+              const resp = await operateSelected()
               handleResp(resp, (data) => {
                 notifyIndividualError(data)
                 refresh()
               })
             }}
           >
-            {t(`tasks.retry_selected`)}
+            {t(`tasks.${operateName}_selected`)}
           </Button>
-        </Show>
-        <Button
-          colorScheme="warning"
-          loading={operateSelectedLoading()}
-          onClick={async () => {
-            const resp = await operateSelected()
-            handleResp(resp, (data) => {
-              notifyIndividualError(data)
-              refresh()
-            })
-          }}
-        >
-          {t(`tasks.${operateName}_selected`)}
-        </Button>
-        <Input
-          width="auto"
-          placeholder={t(`tasks.filter`)}
-          value={regexFilterValue()}
-          onInput={(e: any) => setRegexFilterValue(e.target.value as string)}
-          invalid={regexCompileFailed()}
-        />
-        <Show when={me().role === 2}>
-          <Checkbox
-            checked={showOnlyMine()}
-            onChange={(e: any) => setShowOnlyMine(e.target.checked as boolean)}
-          >
-            {t(`tasks.show_only_mine`)}
-          </Checkbox>
-        </Show>
-      </HStack>
-      <VStack
-        w={{ "@initial": "1024px", "@lg": "$full" }}
-        overflowX="auto"
-        shadow="$md"
-        rounded="$lg"
-        spacing="$1"
-        p="$1"
+        </TaskButtonRow>
+        <Box ml={{ "@sm": "auto" }} w={{ "@initial": "$full", "@sm": "auto" }}>
+          <Input
+            aria-label={t(`tasks.filter`)}
+            width={{ "@initial": "$full", "@sm": "160px" }}
+            placeholder={t(`tasks.filter`)}
+            value={regexFilterValue()}
+            onInput={(e: any) => setRegexFilterValue(e.target.value as string)}
+            invalid={regexCompileFailed()}
+          />
+        </Box>
+      </TaskToolbar>
+      <Show
+        when={curTasks().length > 0}
+        fallback={
+          <Text fontSize="12px" color={p().muted} p="2px">
+            {t(`tasks.empty`)}
+          </Text>
+        }
       >
-        <HStack class="title" w="$full" p="$2">
-          <HStack w={cols[0].w} spacing="$1">
-            <Checkbox
-              disabled={filteredTask().length === 0}
-              checked={allSelected()}
-              indeterminate={isIndeterminate()}
-              onChange={(e: any) => selectAll(e.target.checked as boolean)}
-            />
-            <Text {...itemProps(cols[0])} {...itemPropsSort(cols[0])}>
-              {t(`tasks.attr.${cols[0].name}`)}
-            </Text>
-          </HStack>
-          <Show when={me().role === 2}>
-            <Text
-              w={cols[1].w}
-              {...itemProps(cols[1])}
-              {...itemPropsSort(cols[1])}
-            >
-              {t(`tasks.attr.${cols[1].name}`)}
-            </Text>
-          </Show>
-          <Text
-            w={cols[2].w}
-            {...itemProps(cols[2])}
-            {...itemPropsSort(cols[2])}
-          >
-            {t(`tasks.attr.${cols[2].name}`)}
-          </Text>
-          <Text
-            w={cols[3].w}
-            {...itemProps(cols[3])}
-            {...itemPropsSort(cols[3])}
-          >
-            {t(`tasks.attr.${cols[3].name}`)}
-          </Text>
-          <Text w={cols[4].w} {...itemProps(cols[4])}>
-            {t(`tasks.attr.${cols[4].name}`)}
-          </Text>
-          <Flex w={cols[5].w} gap="$2">
-            <Spacer />
-            <Text {...itemProps(cols[5])}>
-              {t(`tasks.attr.${cols[5].name}`)}
-            </Text>
-            <Button
-              size="xs"
-              colorScheme="neutral"
-              onClick={() => expandAll(!allExpanded())}
-              disabled={filteredTask().length === 0}
-            >
-              {allExpanded() ? t(`tasks.fold_all`) : t(`tasks.expand_all`)}
-            </Button>
-          </Flex>
-        </HStack>
-        {curTasks().map((task) => (
-          <Task {...task} {...props} setLocal={getLocalSetter(task.id)} />
-        ))}
-      </VStack>
+        <VStack w="$full" alignItems="stretch" spacing="8px">
+          <For each={curTasks()}>
+            {(task) => (
+              <Task
+                {...task}
+                {...props}
+                palette={p()}
+                setLocal={getLocalSetter(task.id)}
+              />
+            )}
+          </For>
+        </VStack>
+      </Show>
       <Paginator
         total={filteredTask().length}
         defaultPageSize={pageSize}
-        onChange={(p) => {
-          setPage(p)
+        onChange={(page) => {
+          setPage(page)
         }}
       />
-    </VStack>
+    </TaskCard>
   )
 }
 
@@ -442,23 +390,29 @@ export const TypeTasks = (props: {
   type: string
   nameAnalyzer: TaskNameAnalyzer
   canRetry?: boolean
+  label?: string
 }) => {
-  const t = useT()
+  const [doneRefreshKey, setDoneRefreshKey] = createSignal(0)
+  const triggerDoneRefresh = () => setDoneRefreshKey((n) => n + 1)
   return (
-    <VStack w="$full" alignItems="start" spacing="$4">
-      <Heading size="xl">{t(`tasks.${props.type}`)}</Heading>
-      <VStack w="$full" spacing="$2">
-        <For each={["undone", "done"]}>
-          {(done) => (
-            <Tasks
-              type={props.type}
-              done={done}
-              canRetry={props.canRetry}
-              nameAnalyzer={props.nameAnalyzer}
-            />
-          )}
-        </For>
-      </VStack>
+    <VStack w="$full" alignItems="stretch" spacing="10px">
+      <Show when={props.label}>
+        <TaskSectionTitle label={props.label as string} />
+      </Show>
+      <For each={["undone", "done"]}>
+        {(done) => (
+          <Tasks
+            type={props.type}
+            done={done}
+            canRetry={props.canRetry}
+            nameAnalyzer={props.nameAnalyzer}
+            onTasksChanged={done === "undone" ? triggerDoneRefresh : undefined}
+            refreshTrigger={
+              done === "done" ? () => doneRefreshKey() : undefined
+            }
+          />
+        )}
+      </For>
     </VStack>
   )
 }

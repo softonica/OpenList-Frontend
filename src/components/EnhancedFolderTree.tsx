@@ -1,6 +1,5 @@
 import { Box, HStack, Icon, Spinner, Text, VStack } from "@hope-ui/solid"
 import { BiSolidRightArrow, BiSolidFolderOpen } from "solid-icons/bi"
-import { TbFile, TbFolder } from "solid-icons/tb"
 import {
   Accessor,
   createContext,
@@ -153,7 +152,6 @@ const EnhancedFolderTreeNode = (props: { path: string }) => {
               />
             </Show>
           </Show>
-          <Icon color={getMainColor()} as={TbFolder} cursor="pointer" />
           <Text
             css={{
               whiteSpace: "nowrap",
@@ -190,7 +188,6 @@ const EnhancedFolderTreeNode = (props: { path: string }) => {
               {(item) => (
                 <HStack spacing="$2" w="$full">
                   <Box w="16px" />
-                  <Icon color={getMainColor()} as={TbFile} cursor="pointer" />
                   <Text
                     css={{
                       whiteSpace: "nowrap",

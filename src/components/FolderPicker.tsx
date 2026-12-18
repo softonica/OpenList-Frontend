@@ -1,11 +1,9 @@
 import {
   Button,
   HStack,
-  IconButton,
   Input,
   Modal,
   ModalBody,
-  ModalCloseButton,
   ModalContent,
   ModalFooter,
   ModalHeader,
@@ -14,7 +12,6 @@ import {
   VStack,
   createDisclosure,
 } from "@hope-ui/solid"
-import { TbFolder } from "solid-icons/tb"
 import { createSignal } from "solid-js"
 import { useT } from "~/hooks"
 import { EnhancedFolderTree } from "./EnhancedFolderTree"
@@ -48,25 +45,28 @@ export const FolderPicker = (props: FolderPickerProps) => {
       <HStack w="$full" spacing="$2">
         <Input
           id={props.id}
+          flex="1"
+          minW="0"
           value={props.value}
           readOnly={props.readOnly}
           disabled={props.disabled}
           placeholder={props.placeholder || t("global.choose_or_input_path")}
           onInput={(e) => props.onChange(e.currentTarget.value)}
         />
-        <IconButton
+        <Button
+          flexShrink={0}
           colorScheme="accent"
           aria-label={t("global.choose_folder")}
-          icon={<TbFolder />}
           onClick={open}
           disabled={props.disabled || props.readOnly}
-        />
+        >
+          {t("global.choose")}
+        </Button>
       </HStack>
 
       <Modal size="xl" opened={isOpen()} onClose={onClose}>
         <ModalOverlay />
         <ModalContent>
-          <ModalCloseButton />
           <ModalHeader>{t("global.choose_folder")}</ModalHeader>
           <ModalBody>
             <VStack w="$full" alignItems="start" spacing="$2">

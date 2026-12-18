@@ -1,18 +1,16 @@
 import {
-  Badge,
   Box,
   Button,
   Checkbox,
   Flex,
-  Heading,
   HStack,
   Input,
-  Spacer,
   Text,
   VStack,
+  useColorMode,
 } from "@hope-ui/solid"
+import type { SystemStyleObject } from "@hope-ui/solid"
 import {
-  batch,
   createEffect,
   createMemo,
   createSignal,
@@ -21,7 +19,7 @@ import {
   Show,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { Paginator, SelectWrapper } from "~/components"
+import { Paginator } from "~/components"
 import { useFetch, useManageTitle, useT } from "~/hooks"
 import type { EncodeJob, EncodeOverview, EncodeStatus } from "~/types/encode"
 import { UserMethods, formatDuration, PEmptyResp, PResp } from "~/types"
@@ -29,6 +27,15 @@ import { handleResp, notify, r } from "~/utils"
 import { me } from "~/store"
 import { orderJobIds } from "~/utils/encodeFormat"
 import EncodeJobCard from "./EncodeJobCard"
+import {
+  darkPalette,
+  taskCssVars,
+  encodeStatusTone,
+  statusBorderColor,
+  TaskButtonRow,
+  lightPalette,
+} from "./taskUi"
+import type { Palette } from "./taskUi"
 
 const activeStatuses: EncodeStatus[] = [
   "pending",
@@ -42,70 +49,131 @@ const isActive = (status: EncodeStatus) => activeStatuses.includes(status)
 const activePageSize = 10
 const finishedPageSize = 20
 
-type ActiveSort = "active" | "newest"
-type SortKey = "created_at" | "status" | "progress"
+const STATUS_LABEL_KEY: Record<EncodeStatus, string> = {
+  pending: "manage.encode_admin.status_waiting",
+  downloading: "manage.encode_admin.status_downloading",
+  encoding: "manage.encode_admin.status_encoding",
+  paused: "manage.encode_admin.status_paused",
+  uploading: "manage.encode_admin.status_uploading",
+  done: "manage.encode_admin.status_done",
+  failed: "manage.encode_admin.status_failed",
+  cancelled: "manage.encode_admin.status_cancelled",
+}
 
-const statusColor = (
-  status: EncodeStatus,
-): "neutral" | "info" | "warning" | "success" | "danger" => {
-  switch (status) {
-    case "pending":
-      return "neutral"
-    case "downloading":
-    case "uploading":
-      return "info"
-    case "encoding":
-      return "warning"
-    case "done":
-      return "success"
-    case "failed":
-    case "cancelled":
-      return "danger"
-    default:
-      return "neutral"
+const ellipsis: SystemStyleObject = {
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+}
+
+const baseName = (path?: string) => {
+  if (!path) {
+    return "—"
   }
+  const parts = path.split(/[\\/]/)
+  return parts[parts.length - 1] || path
+}
+
+const separatePath = (path?: string) => {
+  if (!path) {
+    return { name: "—", dir: "" }
+  }
+  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+  if (index < 0) {
+    return { name: path, dir: "/" }
+  }
+  return {
+    name: path.slice(index + 1) || path,
+    dir: path.slice(0, index + 1) || "/",
+  }
+}
+
+const formatLocal = (value?: string) => {
+  if (!value) {
+    return "—"
+  }
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
 }
 
 const outputPath = (job: EncodeJob) =>
   job.output_path || [job.dst_dir, job.dst_name].filter(Boolean).join("/")
-const pathText = (value?: string) => value || "-"
 
-const headerProps = {
-  fontWeight: "bold",
-  fontSize: "$sm",
-  color: "$neutral11",
-}
+const rowError = (job: EncodeJob) => job.error || job.error_code || ""
 
-const cellProps = {
-  fontSize: "$sm",
-  css: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-}
-
-const slotColor = (status?: EncodeStatus) => {
+const slotColor = (status: EncodeStatus | undefined, c: Palette) => {
   switch (status) {
     case "encoding":
-      return "$accent9"
+      return c.indigo
     case "paused":
-      return "$warning9"
+      return c.amberText
     case "downloading":
     case "uploading":
-      return "$info9"
+      return c.skyDot
     default:
       return "transparent"
   }
 }
 
+const MetaStat = (props: {
+  label: string
+  value: string
+  palette: Palette
+}) => (
+  <VStack alignItems="flex-start" spacing="0" minW="0">
+    <Text
+      fontSize="10px"
+      fontWeight="500"
+      color={props.palette.subtle}
+      letterSpacing="0.04em"
+      textTransform="uppercase"
+    >
+      {props.label}
+    </Text>
+    <Text
+      fontSize="12px"
+      fontWeight="500"
+      color={props.palette.text}
+      css={ellipsis}
+    >
+      {props.value}
+    </Text>
+  </VStack>
+)
+
+const MetaDetail = (props: {
+  label: string
+  value: string
+  palette: Palette
+  mono?: boolean
+  danger?: boolean
+}) => (
+  <VStack alignItems="flex-start" spacing="0" minW="0">
+    <Text
+      fontSize="10px"
+      fontWeight="500"
+      color={props.palette.subtle}
+      letterSpacing="0.04em"
+      textTransform="uppercase"
+    >
+      {props.label}
+    </Text>
+    <Text
+      fontSize="11px"
+      color={props.danger ? props.palette.roseText : props.palette.textSoft}
+      fontFamily={props.mono ? "$mono" : undefined}
+      title={props.value}
+      css={{ wordBreak: "break-all" }}
+    >
+      {props.value}
+    </Text>
+  </VStack>
+)
+
 interface FinishedSectionProps {
   jobs: () => EncodeJob[]
   selected: () => Set<string>
   expanded: () => Set<string>
-  sortKey: () => SortKey
-  sortReverse: () => boolean
-  onSort: (key: SortKey) => void
   onToggleSelected: (id: string, value: boolean) => void
   onToggleExpanded: (id: string) => void
   onRefresh: () => void
@@ -117,10 +185,12 @@ interface FinishedSectionProps {
   onClearFinished: () => void
   clearLoading: () => boolean
   adminControls?: boolean
+  palette: Palette
 }
 
 const FinishedJobsSection = (props: FinishedSectionProps) => {
   const t = useT()
+  const p = () => props.palette
   const [filterValue, setFilterValue] = createSignal("")
   const [filter, setFilter] = createSignal(new RegExp(""))
   const [filterFailed, setFilterFailed] = createSignal(false)
@@ -172,218 +242,363 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
     }
   }
 
-  const sortHeaderProps = (key: SortKey) => ({
-    cursor: "pointer",
-    onClick: () => props.onSort(key),
-    title: props.sortKey() === key ? (props.sortReverse() ? "↓" : "↑") : "",
-  })
-
   return (
-    <VStack w="$full" alignItems="start" spacing="$2">
-      <Heading size="lg">{t("manage.encode_admin.finished_jobs")}</Heading>
-      <HStack gap="$2" flexWrap="wrap">
-        <Button
-          colorScheme="accent"
-          loading={props.refreshLoading()}
-          onClick={() => props.onRefresh()}
-        >
-          {t("global.refresh")}
-        </Button>
-        <Show when={props.adminControls !== false}>
-          <Button
-            colorScheme="danger"
-            loading={props.clearLoading()}
-            disabled={filtered().length === 0}
-            onClick={() => props.onClearFinished()}
-          >
-            {t("manage.encode_admin.clear_finished")}
-          </Button>
-        </Show>
-        <Show when={props.adminControls !== false}>
-          <Button
-            colorScheme="warning"
-            loading={props.deleteSelectedLoading()}
-            disabled={selectedInSection().length === 0}
-            onClick={() =>
-              props.onDeleteSelected(selectedInSection().map((job) => job.id))
-            }
-          >
-            {t("tasks.delete_selected")}
-          </Button>
-        </Show>
-        <Input
-          width="auto"
-          placeholder={t("tasks.filter")}
-          value={filterValue()}
-          onInput={(e: any) => setFilterValue(e.target.value as string)}
-          invalid={filterFailed()}
-        />
-      </HStack>
-      <VStack
-        w={{ "@initial": "1200px", "@lg": "$full" }}
-        overflowX="auto"
-        shadow="$md"
-        rounded="$lg"
-        spacing="$1"
-        p="$1"
+    <VStack
+      w="$full"
+      minW="0"
+      alignItems="stretch"
+      spacing="12px"
+      p={{ "@initial": "14px", "@sm": "16px" }}
+      bgColor={p().card}
+      borderWidth="1px"
+      borderColor={p().cardBorder}
+      rounded="12px"
+      shadow="$lg"
+    >
+      <HStack
+        w="$full"
+        alignItems="center"
+        justifyContent="space-between"
+        gap="8px"
+        flexWrap="wrap"
       >
-        <HStack class="title" w="$full" minW="1280px" spacing="$2" p="$2">
+        <HStack spacing="8px" alignItems="center" flexWrap="wrap" minW="0">
+          <Text
+            as="h2"
+            fontSize="12px"
+            fontWeight="600"
+            letterSpacing="0.05em"
+            textTransform="uppercase"
+            color={p().textSoft}
+          >
+            {t("manage.encode_admin.finished_jobs")}
+          </Text>
+        </HStack>
+      </HStack>
+
+      <Box
+        w="$full"
+        display="flex"
+        flexWrap="wrap"
+        alignItems="center"
+        gap="8px"
+        p="8px"
+        rounded="8px"
+        borderWidth="1px"
+        borderColor={p().borderSoft}
+        bgColor={p().actionBar}
+      >
+        <TaskButtonRow>
           <Show when={props.adminControls !== false}>
-            <HStack w="2rem">
+            <Box px="4px" title={t("manage.encode_admin.select_all")}>
               <Checkbox
+                aria-label={t("manage.encode_admin.select_all")}
                 disabled={filtered().length === 0}
                 checked={allSelected()}
                 indeterminate={isIndeterminate()}
                 onChange={(e: any) => selectAll(e.target.checked as boolean)}
               />
-            </HStack>
-          </Show>
-          <Text w="7rem" {...headerProps} {...sortHeaderProps("status")}>
-            {t("manage.encode_admin.status")}
-          </Text>
-          <Text flex="1" {...headerProps}>
-            {t("manage.encode_admin.source")}
-          </Text>
-          <Text flex="1" {...headerProps}>
-            {t("manage.encode_admin.output")}
-          </Text>
-          <Text w="7rem" {...headerProps} {...sortHeaderProps("progress")}>
-            {t("manage.encode_admin.progress")}
-          </Text>
-          <Text w="10rem" {...headerProps}>
-            {t("manage.encode_admin.speed")}
-          </Text>
-          <Text w="12rem" {...headerProps}>
-            {t("manage.encode_admin.error")}
-          </Text>
-          <Flex w="11rem" gap="$2">
-            <Spacer />
-            <Text {...headerProps}>{t("manage.encode_admin.actions")}</Text>
+            </Box>
             <Button
-              size="xs"
-              colorScheme="neutral"
+              size="sm"
+              colorScheme="danger"
+              variant="outline"
+              loading={props.clearLoading()}
               disabled={filtered().length === 0}
-              onClick={() => {
-                const target = !allExpanded()
-                for (const job of filtered()) {
-                  if (props.expanded().has(job.id) !== target) {
-                    props.onToggleExpanded(job.id)
-                  }
-                }
-              }}
+              onClick={() => props.onClearFinished()}
             >
-              {allExpanded() ? t("tasks.fold_all") : t("tasks.expand_all")}
+              {t("manage.encode_admin.clear_finished")}
             </Button>
-          </Flex>
-        </HStack>
+            <Button
+              size="sm"
+              colorScheme="danger"
+              loading={props.deleteSelectedLoading()}
+              disabled={selectedInSection().length === 0}
+              onClick={() =>
+                props.onDeleteSelected(selectedInSection().map((job) => job.id))
+              }
+            >
+              {t("manage.encode_admin.delete_selected")}
+            </Button>
+          </Show>
+          <Button
+            size="sm"
+            colorScheme="neutral"
+            disabled={filtered().length === 0}
+            onClick={() => {
+              const target = !allExpanded()
+              for (const job of filtered()) {
+                if (props.expanded().has(job.id) !== target) {
+                  props.onToggleExpanded(job.id)
+                }
+              }
+            }}
+          >
+            {allExpanded() ? t("tasks.fold_all") : t("tasks.expand_all")}
+          </Button>
+          <Button
+            size="sm"
+            colorScheme="accent"
+            loading={props.refreshLoading()}
+            onClick={() => props.onRefresh()}
+          >
+            {t("manage.encode_admin.refresh")}
+          </Button>
+        </TaskButtonRow>
+        <Box ml={{ "@sm": "auto" }} w={{ "@initial": "$full", "@sm": "auto" }}>
+          <Input
+            width={{ "@initial": "$full", "@sm": "160px" }}
+            aria-label={t("tasks.filter")}
+            placeholder={t("tasks.filter")}
+            value={filterValue()}
+            onInput={(e: any) => setFilterValue(e.target.value as string)}
+            invalid={filterFailed()}
+          />
+        </Box>
+      </Box>
+
+      <VStack w="$full" alignItems="stretch" spacing="8px">
         <For each={paged()}>
-          {(job) => (
-            <VStack w="$full" minW="1280px" spacing="$1">
-              <HStack
+          {(job) => {
+            const source = separatePath(job.source_path)
+            const expanded = () => props.expanded().has(job.id)
+            return (
+              <VStack
                 w="$full"
-                spacing="$2"
-                alignItems="center"
-                borderTopWidth="1px"
-                borderColor="$neutral4"
-                p="$2"
+                alignItems="stretch"
+                spacing="0"
+                p="10px"
+                rounded="8px"
+                borderWidth="1px"
+                borderColor={statusBorderColor(
+                  encodeStatusTone(job.status),
+                  p(),
+                )}
+                bgColor={p().panel}
+                title={t(STATUS_LABEL_KEY[job.status] ?? job.status)}
               >
-                <Show when={props.adminControls !== false}>
-                  <HStack w="2rem">
-                    <Checkbox
-                      checked={props.selected().has(job.id)}
-                      onChange={(e: any) =>
-                        props.onToggleSelected(
-                          job.id,
-                          e.target.checked as boolean,
-                        )
-                      }
-                    />
-                  </HStack>
-                </Show>
-                <HStack w="7rem">
-                  <Badge colorScheme={statusColor(job.status)}>
-                    {job.status}
-                  </Badge>
-                </HStack>
-                <Text flex="1" title={pathText(job.source_path)} {...cellProps}>
-                  {pathText(job.source_path)}
-                </Text>
-                <Text flex="1" title={pathText(outputPath(job))} {...cellProps}>
-                  {pathText(outputPath(job))}
-                </Text>
-                <Text w="7rem" {...cellProps}>
-                  {Math.round((job.progress ?? 0) * 100)}%
-                </Text>
-                <Text w="10rem" {...cellProps}>
-                  {job.speed || "-"}
-                  {job.eta > 0 ? ` · ${formatDuration(job.eta)}` : ""}
-                </Text>
-                <Text
-                  w="12rem"
-                  color={job.error || job.error_code ? "$danger11" : undefined}
-                  title={job.error || job.error_code || ""}
-                  {...cellProps}
-                >
-                  {pathText(job.error || job.error_code)}
-                </Text>
-                <Flex w="11rem" gap="$2" justifyContent="flex-end">
-                  <Button
-                    size="xs"
-                    colorScheme="neutral"
-                    onClick={() => props.onToggleExpanded(job.id)}
-                  >
-                    {t("manage.encode_admin.details")}
-                  </Button>
+                <Flex w="$full" alignItems="flex-start" gap="10px" minW="0">
                   <Show when={props.adminControls !== false}>
-                    <Button
-                      size="xs"
-                      colorScheme="danger"
-                      loading={props.deleteLoading()}
-                      onClick={() => props.onDeleteOne(job.id)}
+                    <Box pt="2px" flexShrink={0}>
+                      <Checkbox
+                        aria-label={t("manage.encode_admin.select_job", {
+                          name: baseName(job.source_path),
+                        })}
+                        checked={props.selected().has(job.id)}
+                        onChange={(e: any) =>
+                          props.onToggleSelected(
+                            job.id,
+                            e.target.checked as boolean,
+                          )
+                        }
+                      />
+                    </Box>
+                  </Show>
+                  <VStack flex="1" minW="0" alignItems="stretch" spacing="6px">
+                    <HStack
+                      w="$full"
+                      alignItems="center"
+                      justifyContent="space-between"
+                      gap="8px"
+                      flexWrap="wrap"
                     >
-                      {t("manage.encode_admin.delete")}
-                    </Button>
-                  </Show>
+                      <HStack
+                        spacing="8px"
+                        alignItems="center"
+                        flexWrap="wrap"
+                        minW="0"
+                      >
+                        <Text
+                          fontSize="11px"
+                          fontFamily="$mono"
+                          color={p().subtle}
+                          title={job.id}
+                          css={ellipsis}
+                        >
+                          {job.id}
+                        </Text>
+                      </HStack>
+                      <HStack spacing="6px" alignItems="center" flexShrink={0}>
+                        <Button
+                          size="xs"
+                          colorScheme="neutral"
+                          aria-label={
+                            expanded()
+                              ? t("manage.encode_admin.hide_details")
+                              : t("manage.encode_admin.show_details")
+                          }
+                          title={
+                            expanded()
+                              ? t("manage.encode_admin.hide_details")
+                              : t("manage.encode_admin.show_details")
+                          }
+                          onClick={() => props.onToggleExpanded(job.id)}
+                        >
+                          <Text fontSize="11px">
+                            {t("manage.encode_admin.details")}
+                          </Text>
+                        </Button>
+                        <Show when={props.adminControls !== false}>
+                          <Button
+                            size="xs"
+                            colorScheme="danger"
+                            loading={props.deleteLoading()}
+                            onClick={() => props.onDeleteOne(job.id)}
+                          >
+                            {t("manage.encode_admin.delete")}
+                          </Button>
+                        </Show>
+                      </HStack>
+                    </HStack>
+
+                    <VStack spacing="2px" alignItems="stretch" minW="0">
+                      <Text
+                        fontSize="12px"
+                        fontWeight="500"
+                        color={p().text}
+                        title={job.source_path}
+                        css={{ wordBreak: "break-all" }}
+                      >
+                        {source.name}
+                      </Text>
+                      <Show when={source.dir}>
+                        <Text
+                          fontSize="11px"
+                          fontFamily="$mono"
+                          color={p().subtle}
+                          title={job.source_path}
+                          css={ellipsis}
+                        >
+                          {source.dir}
+                        </Text>
+                      </Show>
+                      <Text
+                        fontSize="11px"
+                        fontFamily="$mono"
+                        color={p().muted}
+                        title={outputPath(job)}
+                        css={ellipsis}
+                      >
+                        {outputPath(job) || "—"}
+                      </Text>
+                    </VStack>
+
+                    <Box
+                      w="$full"
+                      display="grid"
+                      gridTemplateColumns="repeat(auto-fit, minmax(96px, 1fr))"
+                      gap="10px"
+                    >
+                      <MetaStat
+                        label={t("manage.encode_admin.progress")}
+                        value={`${Math.round((job.progress ?? 0) * 100)}%`}
+                        palette={p()}
+                      />
+                      <MetaStat
+                        label={t("manage.encode_admin.speed")}
+                        value={`${job.speed || "-"}${
+                          job.eta > 0 ? ` · ${formatDuration(job.eta)}` : ""
+                        }`}
+                        palette={p()}
+                      />
+                    </Box>
+
+                    <Show when={rowError(job)}>
+                      <HStack
+                        spacing="6px"
+                        alignItems="flex-start"
+                        px="10px"
+                        py="6px"
+                        rounded="6px"
+                        borderWidth="1px"
+                        borderColor={p().roseBorderSoft}
+                        bgColor={p().roseDeep}
+                        color={p().roseText}
+                        fontSize="11px"
+                        lineHeight="1.4"
+                      >
+                        <Text
+                          fontSize="11px"
+                          color="inherit"
+                          css={{ wordBreak: "break-words" }}
+                        >
+                          {rowError(job)}
+                        </Text>
+                      </HStack>
+                    </Show>
+
+                    <Show when={expanded()}>
+                      <Box
+                        w="$full"
+                        p="10px"
+                        rounded="6px"
+                        borderWidth="1px"
+                        borderColor={p().cardBorder}
+                        bgColor={p().panel}
+                        css={{
+                          display: "grid",
+                          gridTemplateColumns:
+                            "repeat(auto-fit, minmax(160px, 1fr))",
+                          gap: "10px",
+                        }}
+                      >
+                        <MetaDetail
+                          label={t("manage.encode_admin.detail_id")}
+                          value={job.id}
+                          mono
+                          palette={p()}
+                        />
+                        <MetaDetail
+                          label={t("manage.encode_admin.detail_owner")}
+                          value={job.owner_id || "—"}
+                          mono
+                          palette={p()}
+                        />
+                        <MetaDetail
+                          label={t("manage.encode_admin.detail_created")}
+                          value={formatLocal(job.created_at)}
+                          palette={p()}
+                        />
+                        <MetaDetail
+                          label={t("manage.encode_admin.detail_started")}
+                          value={formatLocal(job.started_at)}
+                          palette={p()}
+                        />
+                        <MetaDetail
+                          label={t("manage.encode_admin.detail_finished")}
+                          value={formatLocal(job.finished_at)}
+                          palette={p()}
+                        />
+                        <Show when={job.error_code || job.error}>
+                          <MetaDetail
+                            label={t("manage.encode_admin.detail_error")}
+                            value={`${job.error_code ?? ""}${
+                              job.error ? `: ${job.error}` : ""
+                            }`}
+                            danger
+                            palette={p()}
+                          />
+                        </Show>
+                      </Box>
+                    </Show>
+                  </VStack>
                 </Flex>
-              </HStack>
-              <Show when={props.expanded().has(job.id)}>
-                <VStack
-                  w="$full"
-                  alignItems="start"
-                  spacing="0"
-                  px="$2"
-                  pb="$2"
-                >
-                  <Text fontSize="$xs" color="$neutral11" fontFamily="$mono">
-                    ID: {job.id}
-                    {job.owner_id ? ` · owner: ${job.owner_id}` : ""}
-                  </Text>
-                  <Text fontSize="$xs" color="$neutral11">
-                    {job.created_at}
-                    {job.started_at ? ` → ${job.started_at}` : ""}
-                    {job.finished_at ? ` → ${job.finished_at}` : ""}
-                  </Text>
-                  <Show when={job.error_code}>
-                    <Text fontSize="$xs" color="$danger11">
-                      {job.error_code}: {job.error || ""}
-                    </Text>
-                  </Show>
-                </VStack>
-              </Show>
-            </VStack>
-          )}
+              </VStack>
+            )
+          }}
         </For>
         <Show when={filtered().length === 0}>
-          <Text color="$neutral11" p="$2">
+          <Text fontSize="12px" color={p().muted} px="12px" py="12px">
             {t("manage.encode_admin.empty")}
           </Text>
         </Show>
       </VStack>
+
       <Paginator
         total={filtered().length}
         defaultPageSize={finishedPageSize}
-        onChange={(p) => {
-          setPage(p)
+        onChange={(page) => {
+          setPage(page)
         }}
       />
     </VStack>
@@ -394,6 +609,11 @@ const Encode = () => {
   const t = useT()
   useManageTitle("manage.sidemenu.encode_jobs")
   const isAdmin = () => UserMethods.is_admin(me())
+  const { colorMode } = useColorMode()
+  const p = createMemo<Palette>(() =>
+    colorMode() === "light" ? lightPalette : darkPalette,
+  )
+  const cssVars = () => taskCssVars(p())
 
   const slotLabel = (status?: EncodeStatus) => {
     switch (status) {
@@ -422,9 +642,6 @@ const Encode = () => {
   const [overview, setOverview] = createSignal<EncodeOverview | null>(null)
   const [selected, setSelected] = createSignal<Set<string>>(new Set())
   const [expanded, setExpanded] = createSignal<Set<string>>(new Set())
-  const [activeSort, setActiveSort] = createSignal<ActiveSort>("active")
-  const [sortKey, setSortKey] = createSignal<SortKey>("created_at")
-  const [sortReverse, setSortReverse] = createSignal(false)
   const [activePage, setActivePage] = createSignal(1)
   const [bulkLoading, setBulkLoading] = createSignal(false)
   // One warning per job when the server had to fall back from NVENC to CPU.
@@ -485,7 +702,7 @@ const Encode = () => {
           }
         }
         const active = incoming.filter((job) => isActive(job.status))
-        setOrder((prev) => orderJobIds(prev, active, activeSort()))
+        setOrder((prev) => orderJobIds(prev, active, "newest"))
         setSelected((prev) => new Set([...prev].filter((id) => ids.has(id))))
         setExpanded((prev) => new Set([...prev].filter((id) => ids.has(id))))
         activeCount = active.length
@@ -784,13 +1001,6 @@ const Encode = () => {
     })
   }
 
-  const changeActiveSort = (value: ActiveSort) => {
-    setActiveSort(value)
-    const active = Object.values(jobs).filter((job) => isActive(job.status))
-    setOrder(orderJobIds([], active, value))
-    resetActivePage()
-  }
-
   const jobErrorMessage = (message: string) =>
     message.includes("ENCODE_PAUSE_NOT_READY")
       ? t("manage.encode_admin.pause_not_ready")
@@ -898,84 +1108,96 @@ const Encode = () => {
     )
   }
 
-  const onSort = (key: SortKey) => {
-    if (sortKey() === key) {
-      setSortReverse(!sortReverse())
-    } else {
-      batch(() => {
-        setSortKey(key)
-        setSortReverse(false)
-      })
-    }
-  }
-
-  const sorter = (a: EncodeJob, b: EncodeJob) => {
-    const dir = sortReverse() ? -1 : 1
-    switch (sortKey()) {
-      case "status":
-        return (
-          dir *
-          (a.status === b.status
-            ? a.id > b.id
-              ? 1
-              : -1
-            : a.status > b.status
-              ? 1
-              : -1)
-        )
-      case "progress":
-        return (
-          dir *
-          (a.progress === b.progress
-            ? a.id > b.id
-              ? 1
-              : -1
-            : a.progress < b.progress
-              ? 1
-              : -1)
-        )
-      default:
-        return a.created_at < b.created_at ? 1 : -1
-    }
-  }
-
   const finishedJobs = createMemo(() =>
     Object.values(jobs)
       .filter((job) => !isActive(job.status))
-      .sort(sorter),
+      .sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
   )
 
   return (
-    <VStack w="$full" alignItems="start" spacing="$4">
-      <VStack w="$full" alignItems="start" spacing="$1">
-        <Heading size="xl">{t("manage.encode_admin.title")}</Heading>
-        <Text fontSize="$sm" color="$neutral11">
-          {t("manage.encode_admin.desc")}
-        </Text>
-      </VStack>
-
-      <VStack w="$full" alignItems="stretch" spacing="$3">
-        <VStack w="$full" alignItems="start" spacing="$2">
-          <Heading size="lg">{t("manage.encode_admin.active_jobs")}</Heading>
+    <Box
+      w="$full"
+      maxW="1152px"
+      mx="auto"
+      style={cssVars() as any}
+      css={{
+        "& .hope-input": {
+          height: "36px",
+          minHeight: "36px",
+          padding: "0 10px",
+          fontSize: "12px",
+          borderRadius: "8px",
+          backgroundColor: "var(--eb-input)",
+          border: "1px solid var(--eb-border)",
+          color: "var(--eb-text)",
+        },
+        "& .hope-input:focus": {
+          borderColor: "var(--eb-indigo)",
+        },
+        "& .hope-select__trigger": {
+          height: "36px",
+          minHeight: "36px",
+          padding: "0 10px",
+          fontSize: "12px",
+          fontWeight: 500,
+          borderRadius: "8px",
+          backgroundColor: "var(--eb-input)",
+          border: "1px solid var(--eb-border)",
+          color: "var(--eb-text)",
+        },
+        "& .hope-checkbox__label": {
+          fontSize: "12px",
+          fontWeight: 500,
+          color: "var(--eb-text-soft)",
+        },
+      }}
+    >
+      <VStack w="$full" alignItems="stretch" spacing="14px">
+        <VStack
+          w="$full"
+          minW="0"
+          alignItems="stretch"
+          spacing="12px"
+          p={{ "@initial": "14px", "@sm": "16px" }}
+          bgColor={p().card}
+          borderWidth="1px"
+          borderColor={p().cardBorder}
+          rounded="12px"
+          shadow="$lg"
+        >
           <HStack
             w="$full"
-            flexWrap="wrap"
-            gap="$3"
             alignItems="center"
             justifyContent="space-between"
+            gap="8px"
+            flexWrap="wrap"
           >
-            <Text fontSize="$sm" color="$neutral11" title={pendingDetail()}>
-              {summaryText()}
-            </Text>
+            <HStack spacing="8px" alignItems="center" flexWrap="wrap" minW="0">
+              <Text
+                as="h2"
+                fontSize="12px"
+                fontWeight="600"
+                letterSpacing="0.05em"
+                textTransform="uppercase"
+                color={p().textSoft}
+              >
+                {t("manage.encode_admin.active_jobs")}
+              </Text>
+              <Show when={summaryText()}>
+                <Text fontSize="11px" color={p().muted} title={pendingDetail()}>
+                  {summaryText()}
+                </Text>
+              </Show>
+            </HStack>
             <Show when={showSlots()}>
-              <HStack spacing="$2" alignItems="center">
-                <Text fontSize="$sm" color="$neutral11">
+              <HStack spacing="8px" alignItems="center" flexWrap="wrap">
+                <Text fontSize="11px" color={p().muted}>
                   {t("manage.encode_admin.slots", {
                     used: Math.min(occupied(), capacity()),
                     capacity: capacity(),
                   })}
                 </Text>
-                <HStack spacing="$1" alignItems="center">
+                <HStack spacing="4px" alignItems="center">
                   <For each={slotDots()}>
                     {(index) => {
                       const status = () => slotOccupants()[index]
@@ -984,9 +1206,9 @@ const Encode = () => {
                           w="10px"
                           h="10px"
                           rounded="$full"
-                          bg={slotColor(status())}
+                          bgColor={slotColor(status(), p())}
                           borderWidth={status() ? "0" : "1px"}
-                          borderColor="$neutral7"
+                          borderColor={p().border}
                           title={slotLabel(status())}
                         />
                       )
@@ -996,23 +1218,35 @@ const Encode = () => {
               </HStack>
             </Show>
           </HStack>
+
           <Show when={isAdmin() && showBanner()}>
-            <Box
+            <HStack
               w="$full"
-              p="$3"
-              rounded="$lg"
+              spacing="8px"
+              alignItems="flex-start"
+              px="12px"
+              py="8px"
+              rounded="8px"
               borderWidth="1px"
-              borderColor="$warning7"
-              bg="$warning2"
+              borderColor={p().amberBorder}
+              bgColor={p().amberBg}
+              color={p().amberText}
+              flexWrap="wrap"
               role="alert"
             >
-              <HStack flexWrap="wrap" gap="$2" alignItems="center">
-                <Text fontSize="$sm" flex="1">
-                  {t("manage.encode_admin.paused_banner", {
-                    paused: pausedCount(),
-                    pending: pendingCount(),
-                  })}
-                </Text>
+              <Text
+                fontSize="11px"
+                color="inherit"
+                lineHeight="1.6"
+                flex="1 1 180px"
+                minW="0"
+              >
+                {t("manage.encode_admin.paused_banner", {
+                  paused: pausedCount(),
+                  pending: pendingCount(),
+                })}
+              </Text>
+              <HStack spacing="6px" alignItems="center" flexWrap="wrap">
                 <Show when={pauseSupported()}>
                   <Button
                     size="sm"
@@ -1034,190 +1268,198 @@ const Encode = () => {
                   {t("manage.encode_admin.cancel_paused_all")}
                 </Button>
               </HStack>
+            </HStack>
+          </Show>
+
+          <Box
+            w="$full"
+            display="flex"
+            flexWrap="wrap"
+            alignItems="center"
+            gap="8px"
+            p="8px"
+            rounded="8px"
+            borderWidth="1px"
+            borderColor={p().borderSoft}
+            bgColor={p().actionBar}
+          >
+            <TaskButtonRow>
+              <Show when={isAdmin()}>
+                <Box px="4px" title={t("manage.encode_admin.select_all")}>
+                  <Checkbox
+                    aria-label={t("manage.encode_admin.select_all")}
+                    disabled={activeFilteredIds().length === 0}
+                    checked={allSelected()}
+                    indeterminate={isIndeterminate()}
+                    onChange={(e: any) =>
+                      toggleSelectAll(e.target.checked as boolean)
+                    }
+                  />
+                </Box>
+              </Show>
+              <Show when={isAdmin() && pauseSupported()}>
+                <Button
+                  size="sm"
+                  colorScheme="warning"
+                  loading={bulkLoading()}
+                  disabled={bulkLoading() || !canPauseSelected()}
+                  onClick={() =>
+                    void runBulk(
+                      selectedActiveIds().filter(
+                        (id) => jobs[id].status === "encoding",
+                      ),
+                      pauseJob,
+                      "manage.encode_admin.bulk_paused",
+                    )
+                  }
+                >
+                  {t("manage.encode_admin.pause_selected")}
+                </Button>
+                <Button
+                  size="sm"
+                  colorScheme="accent"
+                  loading={bulkLoading()}
+                  disabled={bulkLoading() || !canResumeSelected()}
+                  onClick={() =>
+                    void runBulk(
+                      selectedActiveIds().filter(
+                        (id) => jobs[id].status === "paused",
+                      ),
+                      resumeJob,
+                      "manage.encode_admin.bulk_resumed",
+                    )
+                  }
+                >
+                  {t("manage.encode_admin.resume_selected")}
+                </Button>
+              </Show>
+              <Show when={isAdmin()}>
+                <Button
+                  size="sm"
+                  colorScheme="danger"
+                  loading={bulkLoading()}
+                  disabled={bulkLoading() || selectedActiveIds().length === 0}
+                  onClick={() =>
+                    void runBulk(
+                      selectedActiveIds(),
+                      cancelJob,
+                      "manage.encode_admin.bulk_cancelled",
+                    )
+                  }
+                >
+                  {t("manage.encode_admin.cancel_selected")}
+                </Button>
+              </Show>
+              <Button
+                size="sm"
+                colorScheme="neutral"
+                disabled={activeFilteredIds().length === 0}
+                onClick={toggleExpandAll}
+              >
+                {allActiveExpanded()
+                  ? t("tasks.fold_all")
+                  : t("tasks.expand_all")}
+              </Button>
+              <Button
+                size="sm"
+                colorScheme="accent"
+                loading={!!loading()}
+                onClick={() => void runRefresh()}
+              >
+                {t("manage.encode_admin.refresh")}
+              </Button>
+            </TaskButtonRow>
+            <Box
+              ml={{ "@sm": "auto" }}
+              w={{ "@initial": "$full", "@sm": "auto" }}
+            >
+              <Input
+                aria-label={t("manage.encode_admin.filter_active")}
+                placeholder={t("tasks.filter")}
+                value={filterValue()}
+                onInput={(e: any) => {
+                  setFilterValue(e.target.value as string)
+                  resetActivePage()
+                }}
+                invalid={filterFailed()}
+                width={{ "@initial": "$full", "@sm": "160px" }}
+              />
             </Box>
+          </Box>
+
+          <Show
+            when={activeFilteredIds().length > 0}
+            fallback={
+              <Text fontSize="12px" color={p().muted} p="2px">
+                {filterValue()
+                  ? t("manage.encode_admin.active_empty_filter")
+                  : t("manage.encode_admin.active_empty")}
+              </Text>
+            }
+          >
+            <VStack w="$full" alignItems="stretch" spacing="8px">
+              <For each={pagedActiveIds()}>
+                {(id) => (
+                  <EncodeJobCard
+                    job={jobs[id]}
+                    queuePosition={queuePositions()[id]}
+                    pauseSupported={isAdmin() && pauseSupported()}
+                    showSelection={isAdmin()}
+                    selected={selected().has(id)}
+                    expanded={expanded().has(id)}
+                    onToggleSelected={(value) => toggleSelected(id, value)}
+                    onToggleExpanded={() => toggleExpanded(id)}
+                    onPause={() =>
+                      void runOne(
+                        id,
+                        pauseJob,
+                        "manage.encode_admin.pause_failed",
+                      )
+                    }
+                    onResume={() =>
+                      void runOne(
+                        id,
+                        resumeJob,
+                        "manage.encode_admin.resume_failed",
+                      )
+                    }
+                    onCancel={() => void runOne(id, cancelJob)}
+                  />
+                )}
+              </For>
+              <Paginator
+                total={activeFilteredIds().length}
+                defaultPageSize={activePageSize}
+                setResetCallback={(callback) => {
+                  resetActivePaginator = callback
+                }}
+                onChange={(page) => {
+                  setActivePage(page)
+                }}
+              />
+            </VStack>
           </Show>
         </VStack>
 
-        <HStack gap="$2" flexWrap="wrap" alignItems="center">
-          <Show when={isAdmin()}>
-            <Checkbox
-              aria-label={t("manage.encode_admin.select_all")}
-              disabled={activeFilteredIds().length === 0}
-              checked={allSelected()}
-              indeterminate={isIndeterminate()}
-              onChange={(e: any) =>
-                toggleSelectAll(e.target.checked as boolean)
-              }
-            />
-          </Show>
-          <Show when={isAdmin() && pauseSupported()}>
-            <Button
-              colorScheme="warning"
-              loading={bulkLoading()}
-              disabled={bulkLoading() || !canPauseSelected()}
-              onClick={() =>
-                void runBulk(
-                  selectedActiveIds().filter(
-                    (id) => jobs[id].status === "encoding",
-                  ),
-                  pauseJob,
-                  "manage.encode_admin.bulk_paused",
-                )
-              }
-            >
-              {t("manage.encode_admin.pause_selected")}
-            </Button>
-            <Button
-              colorScheme="accent"
-              loading={bulkLoading()}
-              disabled={bulkLoading() || !canResumeSelected()}
-              onClick={() =>
-                void runBulk(
-                  selectedActiveIds().filter(
-                    (id) => jobs[id].status === "paused",
-                  ),
-                  resumeJob,
-                  "manage.encode_admin.bulk_resumed",
-                )
-              }
-            >
-              {t("manage.encode_admin.resume_selected")}
-            </Button>
-          </Show>
-          <Show when={isAdmin()}>
-            <Button
-              colorScheme="danger"
-              loading={bulkLoading()}
-              disabled={bulkLoading() || selectedActiveIds().length === 0}
-              onClick={() =>
-                void runBulk(
-                  selectedActiveIds(),
-                  cancelJob,
-                  "manage.encode_admin.bulk_cancelled",
-                )
-              }
-            >
-              {t("manage.encode_admin.cancel_selected")}
-            </Button>
-          </Show>
-          <Button
-            colorScheme="neutral"
-            disabled={activeFilteredIds().length === 0}
-            onClick={toggleExpandAll}
-          >
-            {allActiveExpanded() ? t("tasks.fold_all") : t("tasks.expand_all")}
-          </Button>
-          <Button
-            colorScheme="accent"
-            loading={!!loading()}
-            onClick={() => void runRefresh()}
-          >
-            {t("global.refresh")}
-          </Button>
-          <Input
-            width="auto"
-            aria-label={t("manage.encode_admin.filter_active")}
-            placeholder={t("tasks.filter")}
-            value={filterValue()}
-            onInput={(e: any) => {
-              setFilterValue(e.target.value as string)
-              resetActivePage()
-            }}
-            invalid={filterFailed()}
-          />
-          <SelectWrapper
-            size="sm"
-            ariaLabel={t("manage.encode_admin.sort_active_label")}
-            value={activeSort()}
-            onChange={changeActiveSort}
-            options={[
-              {
-                value: "active",
-                label: t("manage.encode_admin.sort_active"),
-              },
-              {
-                value: "newest",
-                label: t("manage.encode_admin.sort_newest"),
-              },
-            ]}
-          />
-        </HStack>
-
-        <Show
-          when={activeFilteredIds().length > 0}
-          fallback={
-            <Text color="$neutral11" p="$2">
-              {filterValue()
-                ? t("manage.encode_admin.active_empty_filter")
-                : t("manage.encode_admin.active_empty")}
-            </Text>
-          }
-        >
-          <VStack w="$full" alignItems="stretch" spacing="$3">
-            <For each={pagedActiveIds()}>
-              {(id) => (
-                <EncodeJobCard
-                  job={jobs[id]}
-                  queuePosition={queuePositions()[id]}
-                  pauseSupported={isAdmin() && pauseSupported()}
-                  showSelection={isAdmin()}
-                  selected={selected().has(id)}
-                  expanded={expanded().has(id)}
-                  onToggleSelected={(value) => toggleSelected(id, value)}
-                  onToggleExpanded={() => toggleExpanded(id)}
-                  onPause={() =>
-                    void runOne(
-                      id,
-                      pauseJob,
-                      "manage.encode_admin.pause_failed",
-                    )
-                  }
-                  onResume={() =>
-                    void runOne(
-                      id,
-                      resumeJob,
-                      "manage.encode_admin.resume_failed",
-                    )
-                  }
-                  onCancel={() => void runOne(id, cancelJob)}
-                />
-              )}
-            </For>
-            <Paginator
-              total={activeFilteredIds().length}
-              defaultPageSize={activePageSize}
-              setResetCallback={(callback) => {
-                resetActivePaginator = callback
-              }}
-              onChange={(p) => {
-                setActivePage(p)
-              }}
-            />
-          </VStack>
-        </Show>
+        <FinishedJobsSection
+          jobs={finishedJobs}
+          selected={selected}
+          expanded={expanded}
+          onToggleSelected={toggleSelected}
+          onToggleExpanded={toggleExpanded}
+          onRefresh={() => void runRefresh()}
+          refreshLoading={() => !!loading()}
+          onDeleteSelected={(ids) => void deleteJobs(ids)}
+          deleteSelectedLoading={() => !!deleteLoading()}
+          onDeleteOne={(id) => void deleteJobs([id])}
+          deleteLoading={() => !!deleteLoading()}
+          onClearFinished={() => void onClearFinished()}
+          clearLoading={() => !!clearLoading()}
+          adminControls={isAdmin()}
+          palette={p()}
+        />
       </VStack>
-
-      <FinishedJobsSection
-        jobs={finishedJobs}
-        selected={selected}
-        expanded={expanded}
-        sortKey={sortKey}
-        sortReverse={sortReverse}
-        onSort={onSort}
-        onToggleSelected={toggleSelected}
-        onToggleExpanded={toggleExpanded}
-        onRefresh={() => void runRefresh()}
-        refreshLoading={() => !!loading()}
-        onDeleteSelected={(ids) => void deleteJobs(ids)}
-        deleteSelectedLoading={() => !!deleteLoading()}
-        onDeleteOne={(id) => void deleteJobs([id])}
-        deleteLoading={() => !!deleteLoading()}
-        onClearFinished={() => void onClearFinished()}
-        clearLoading={() => !!clearLoading()}
-        adminControls={isAdmin()}
-      />
-    </VStack>
+    </Box>
   )
 }
-
 export default Encode

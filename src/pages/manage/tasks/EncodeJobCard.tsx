@@ -1,27 +1,17 @@
 import {
-  Badge,
   Box,
   Button,
   Checkbox,
   Flex,
   HStack,
-  Icon,
-  IconButton,
-  Spacer,
   Text,
   VStack,
-  useColorModeValue,
+  useColorMode,
 } from "@hope-ui/solid"
 import type { SystemStyleObject } from "@hope-ui/solid"
 import {
-  BsChevronDown,
-  BsFilm,
-  BsPauseFill,
-  BsPlayFill,
-  BsXCircle,
-} from "solid-icons/bs"
-import {
   createEffect,
+  createMemo,
   createSignal,
   For,
   on,
@@ -38,6 +28,14 @@ import {
   totalFrames,
 } from "~/utils/encodeFormat"
 import { getFileSize } from "~/utils"
+import {
+  darkPalette,
+  encodeStatusTone,
+  statusBorderColor,
+  TaskPill,
+  lightPalette,
+} from "./taskUi"
+import type { Palette } from "./taskUi"
 
 export interface EncodeJobCardProps {
   job: EncodeJob
@@ -62,20 +60,6 @@ const STATUS_KEY: Record<EncodeStatus, string> = {
   done: "manage.encode_admin.status_done",
   failed: "manage.encode_admin.status_failed",
   cancelled: "manage.encode_admin.status_cancelled",
-}
-
-const STATUS_COLOR: Record<
-  EncodeStatus,
-  "neutral" | "info" | "accent" | "warning" | "success" | "danger"
-> = {
-  pending: "neutral",
-  downloading: "info",
-  encoding: "accent",
-  paused: "warning",
-  uploading: "info",
-  done: "success",
-  failed: "danger",
-  cancelled: "danger",
 }
 
 const ellipsis: SystemStyleObject = {
@@ -115,16 +99,24 @@ interface StatProps {
   label: string
   value: string
   title?: string
+  palette: Palette
 }
 
 const Stat = (props: StatProps) => (
   <VStack alignItems="flex-start" spacing="0" minW="0">
-    <Text fontSize="$xs" color="$neutral10" letterSpacing="0.04em">
+    <Text
+      fontSize="10px"
+      fontWeight="500"
+      color={props.palette.subtle}
+      letterSpacing="0.04em"
+      textTransform="uppercase"
+    >
       {props.label}
     </Text>
     <Text
-      fontSize="$sm"
-      fontWeight="$medium"
+      fontSize="12px"
+      fontWeight="500"
+      color={props.palette.text}
       title={props.title}
       css={ellipsis}
     >
@@ -138,16 +130,23 @@ interface DetailProps {
   value: string
   mono?: boolean
   danger?: boolean
+  palette: Palette
 }
 
 const Detail = (props: DetailProps) => (
   <VStack alignItems="flex-start" spacing="0" minW="0">
-    <Text fontSize="$xs" color="$neutral10" letterSpacing="0.04em">
+    <Text
+      fontSize="10px"
+      fontWeight="500"
+      color={props.palette.subtle}
+      letterSpacing="0.04em"
+      textTransform="uppercase"
+    >
       {props.label}
     </Text>
     <Text
-      fontSize="$xs"
-      color={props.danger ? "$danger11" : "$neutral12"}
+      fontSize="11px"
+      color={props.danger ? props.palette.roseText : props.palette.textSoft}
       fontFamily={props.mono ? "$mono" : undefined}
       title={props.value}
       css={{ wordBreak: "break-all" }}
@@ -178,16 +177,14 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
     onCleanup(() => media.removeEventListener("change", update))
   })
 
-  const cardBg = useColorModeValue("$neutral1", "$neutral2")
-  const selectedBg = useColorModeValue("$accent2", "$accent3")
-  const tileBg = useColorModeValue("$neutral3", "$neutral4")
-  const detailBg = useColorModeValue("$neutral2", "$neutral3")
-  const stripBg = useColorModeValue("$neutral12", "$neutral4")
-  const emptySegmentBg = useColorModeValue("$neutral9", "$neutral7")
+  const { colorMode } = useColorMode()
+  const p = createMemo<Palette>(() =>
+    colorMode() === "light" ? lightPalette : darkPalette,
+  )
 
   const status = () => props.job.status
   const statusLabel = () => t(STATUS_KEY[status()] ?? status())
-  const statusColor = () => STATUS_COLOR[status()] ?? "neutral"
+  const statusTone = () => encodeStatusTone(status())
 
   const progress = () => {
     const value = props.job.progress
@@ -217,7 +214,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
       return undefined
     }
     if (!hasFill() || index >= filledCount()) {
-      return emptySegmentBg()
+      return p().border
     }
     return undefined
   }
@@ -225,14 +222,13 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
   const segmentCss = (index: number): SystemStyleObject => {
     const styles: SystemStyleObject = {}
     if (isShimmer()) {
-      styles.backgroundImage =
-        "linear-gradient(90deg, $neutral9, $neutral11, $neutral9)"
+      styles.backgroundImage = `linear-gradient(90deg, ${p().neutralBg}, ${p().neutralBorder}, ${p().neutralBg})`
       styles.backgroundSize = "200% 100%"
     } else if (hasFill() && index < filledCount()) {
-      styles.backgroundImage = "linear-gradient(90deg, $danger9, $accent9)"
+      styles.backgroundImage = `linear-gradient(90deg, ${p().roseDot}, ${p().indigo})`
     }
     if (index === activeSegment()) {
-      styles.boxShadow = "0 0 0 2px $warning8"
+      styles.boxShadow = `0 0 0 2px ${p().amberBorder}`
       styles.position = "relative"
       styles.zIndex = 1
     }
@@ -308,7 +304,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
 
   // Resolution→target plus duration when the job has both; otherwise the
   // caller's status phrase so a legacy job never renders 0×0 or a fake arrow.
-  const mediaSubline = (fallback: string) => {
+  const mediaSubline = (fallback = "") => {
     const resolution = resolutionText()
     if (!resolution) {
       return fallback
@@ -318,35 +314,12 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
   }
 
   const subline = () => {
-    switch (status()) {
-      case "pending":
-        return isFiniteNumber(props.queuePosition)
-          ? `${t("manage.encode_admin.waiting_slot")} · ${t(
-              "manage.encode_admin.queue_position",
-              { n: props.queuePosition },
-            )}`
-          : t("manage.encode_admin.waiting_slot")
-      case "downloading":
-        return t("manage.encode_admin.downloading_source")
-      case "encoding":
-        return mediaSubline(t("manage.encode_admin.encoding_now"))
-      case "paused":
-        return mediaSubline(t("manage.encode_admin.status_paused"))
-      case "uploading":
-        return mediaSubline(t("manage.encode_admin.uploading_output"))
-      case "done":
-        return t("manage.encode_admin.status_done")
-      case "failed":
-        return props.job.error_code
-          ? `${t("manage.encode_admin.status_failed")} · ${
-              props.job.error_code
-            }`
-          : t("manage.encode_admin.status_failed")
-      case "cancelled":
-        return t("manage.encode_admin.status_cancelled")
-      default:
-        return status()
+    if (status() === "pending") {
+      return isFiniteNumber(props.queuePosition)
+        ? t("manage.encode_admin.queue_position", { n: props.queuePosition })
+        : ""
     }
+    return mediaSubline()
   }
 
   const progressText = () => {
@@ -443,56 +416,10 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
         }
         return parts.join(" · ")
       }
-      case "paused": {
-        const since = formatLocal(props.job.paused_at)
-        const held = t("manage.encode_admin.slot_held")
-        return since
-          ? `${t("manage.encode_admin.paused_since", {
-              time: since,
-            })} · ${held}`
-          : `${t("manage.encode_admin.status_paused")} · ${held}`
-      }
-      case "pending": {
-        const parts: string[] = []
-        if (isFiniteNumber(props.queuePosition)) {
-          parts.push(
-            t("manage.encode_admin.queue_position", {
-              n: props.queuePosition,
-            }),
-          )
-        }
-        const created = formatLocal(props.job.created_at)
-        if (created) {
-          parts.push(t("manage.encode_admin.created_at", { time: created }))
-        }
-        return parts.join(" · ")
-      }
-      case "downloading": {
-        const bytes = props.job.source_bytes
-        const size =
-          isFiniteNumber(bytes) && bytes > 0 ? getFileSize(bytes) : undefined
-        const label = t("manage.encode_admin.downloading_source")
-        return size ? `${label} · ${size}` : label
-      }
-      case "uploading": {
-        const bytes = props.job.output_bytes
-        const size =
-          isFiniteNumber(bytes) && bytes > 0 ? getFileSize(bytes) : undefined
-        const label = t("manage.encode_admin.uploading_output")
-        return size ? `${label} · ${size}` : label
-      }
-      case "done": {
-        const finished = formatLocal(props.job.finished_at)
-        return finished
-          ? t("manage.encode_admin.done_at", { time: finished })
-          : t("manage.encode_admin.status_done")
-      }
       case "failed":
         return props.job.error_code
           ? `${props.job.error_code}: ${props.job.error || ""}`.trim()
-          : props.job.error || t("manage.encode_admin.status_failed")
-      case "cancelled":
-        return t("manage.encode_admin.status_cancelled")
+          : props.job.error || ""
       default:
         return ""
     }
@@ -526,81 +453,75 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
     <VStack
       w="$full"
       alignItems="stretch"
-      spacing="$3"
-      p="$3"
-      rounded="$lg"
+      spacing="10px"
+      p={{ "@initial": "10px", "@sm": "12px" }}
+      rounded="8px"
       borderWidth="1px"
-      borderColor={props.selected ? "$accent8" : "$neutral5"}
-      bg={props.selected ? selectedBg() : cardBg()}
-      shadow="$sm"
+      borderColor={
+        props.selected ? p().indigo : statusBorderColor(statusTone(), p())
+      }
+      bgColor={props.selected ? p().indigoBg : p().panel}
       minW="0"
+      title={statusLabel()}
     >
-      <Flex w="$full" alignItems="flex-start" gap="$3">
+      <Flex w="$full" alignItems="flex-start" gap="10px">
         <Show when={props.showSelection !== false}>
-          <Checkbox
-            mt="$1"
-            aria-label={t("manage.encode_admin.select_job", {
-              name: baseName(props.job.source_path),
-            })}
-            checked={props.selected}
-            onChange={(e: any) =>
-              props.onToggleSelected(e.target.checked as boolean)
-            }
-          />
+          <Box pt="2px" flexShrink={0}>
+            <Checkbox
+              aria-label={t("manage.encode_admin.select_job", {
+                name: baseName(props.job.source_path),
+              })}
+              checked={props.selected}
+              onChange={(e: any) =>
+                props.onToggleSelected(e.target.checked as boolean)
+              }
+            />
+          </Box>
         </Show>
-        <Flex
-          w="40px"
-          h="40px"
-          flexShrink={0}
-          alignItems="center"
-          justifyContent="center"
-          rounded="$md"
-          borderWidth="1px"
-          borderColor="$neutral5"
-          bg={tileBg()}
-          color="$accent9"
-        >
-          <Icon as={BsFilm} boxSize="$5" />
-        </Flex>
-        <VStack flex="1" minW="0" alignItems="flex-start" spacing="$1">
+        <VStack flex="1" minW="0" alignItems="flex-start" spacing="4px">
           <Text
             w="$full"
-            fontWeight="$semibold"
+            fontSize="12px"
+            fontWeight="600"
+            color={p().text}
             title={props.job.source_path}
             css={ellipsis}
           >
             {baseName(props.job.source_path)}
           </Text>
-          <Text fontSize="$xs" color="$neutral11" css={ellipsis}>
-            {subline()}
-          </Text>
-          <HStack gap="$1" flexWrap="wrap">
+          <Show when={subline()}>
+            <Text
+              fontSize="11px"
+              color={p().muted}
+              title={subline()}
+              css={ellipsis}
+            >
+              {subline()}
+            </Text>
+          </Show>
+          <HStack gap="6px" flexWrap="wrap">
             <For each={chips()}>
-              {(chip) => (
-                <Badge colorScheme="neutral" variant="subtle">
-                  {chip}
-                </Badge>
-              )}
+              {(chip) => <TaskPill label={chip} tone="neutral" palette={p()} />}
             </For>
-            <Badge colorScheme={statusColor()}>{statusLabel()}</Badge>
           </HStack>
         </VStack>
       </Flex>
 
       <Box
         w="$full"
-        rounded="$md"
+        rounded="6px"
         px="5px"
         py="4px"
-        bg={stripBg()}
+        bgColor={p().input}
+        borderWidth="1px"
+        borderColor={p().borderSoft}
         aria-hidden="true"
         role="presentation"
       >
         <Box
           h="4px"
           css={{
-            backgroundImage:
-              "repeating-linear-gradient(90deg, transparent 0 5px, rgba(255,255,255,0.22) 5px 10px, transparent 10px 15px)",
+            backgroundImage: `repeating-linear-gradient(90deg, transparent 0 5px, ${p().border} 5px 10px, transparent 10px 15px)`,
           }}
         />
         <HStack spacing="3px" py="4px" alignItems="stretch">
@@ -608,7 +529,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
             {(index) => (
               <Box
                 flex="1"
-                h="22px"
+                h="20px"
                 rounded="1px"
                 bg={segmentBackground(index)}
                 css={segmentCss(index)}
@@ -620,8 +541,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
         <Box
           h="4px"
           css={{
-            backgroundImage:
-              "repeating-linear-gradient(90deg, transparent 0 5px, rgba(255,255,255,0.22) 5px 10px, transparent 10px 15px)",
+            backgroundImage: `repeating-linear-gradient(90deg, transparent 0 5px, ${p().border} 5px 10px, transparent 10px 15px)`,
           }}
         />
       </Box>
@@ -630,7 +550,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
         w="$full"
         display="grid"
         gridTemplateColumns={statsColumns()}
-        gap="$3"
+        gap="10px"
       >
         <Show
           when={statsVariant() === "paused"}
@@ -642,24 +562,29 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
                   <Stat
                     label={t("manage.encode_admin.stat_progress")}
                     value={progressText()}
+                    palette={p()}
                   />
                   <Stat
                     label={t("manage.encode_admin.stat_frame")}
                     value={frameText()}
+                    palette={p()}
                   />
                   <Show when={statsVariant() === "encoding"}>
                     <Stat
                       label={t("manage.encode_admin.stat_speed")}
                       value={speedText()}
+                      palette={p()}
                     />
                   </Show>
                   <Stat
                     label={t("manage.encode_admin.stat_size")}
                     value={sizeText()}
+                    palette={p()}
                   />
                   <Stat
                     label={t("manage.encode_admin.stat_eta")}
                     value={etaText()}
+                    palette={p()}
                   />
                 </>
               }
@@ -667,14 +592,17 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
               <Stat
                 label={t("manage.encode_admin.stat_queue")}
                 value={queueText()}
+                palette={p()}
               />
               <Stat
                 label={t("manage.encode_admin.stat_created")}
                 value={createdText()}
+                palette={p()}
               />
               <Stat
                 label={t("manage.encode_admin.source")}
                 value={sourceText()}
+                palette={p()}
               />
             </Show>
           }
@@ -682,51 +610,59 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
           <Stat
             label={t("manage.encode_admin.stat_progress")}
             value={progressText()}
+            palette={p()}
           />
           <Stat
             label={t("manage.encode_admin.stat_frame")}
             value={frameText()}
+            palette={p()}
           />
-          <Stat label={t("manage.encode_admin.stat_size")} value={sizeText()} />
+          <Stat
+            label={t("manage.encode_admin.stat_size")}
+            value={sizeText()}
+            palette={p()}
+          />
         </Show>
       </Box>
 
       <Show when={footerText()}>
         <Text
-          fontSize="$xs"
-          color="$neutral11"
+          fontSize="11px"
+          color={p().muted}
           css={{ wordBreak: "break-word" }}
         >
           {footerText()}
         </Text>
       </Show>
 
-      <HStack w="$full" spacing="$2" flexWrap="wrap" alignItems="center">
+      <HStack w="$full" spacing="6px" flexWrap="wrap" alignItems="center">
         <Show when={canPause()}>
-          <IconButton
-            size="sm"
+          <Button
+            size="xs"
             colorScheme="warning"
             aria-label={t("manage.encode_admin.pause_job")}
             title={t("manage.encode_admin.pause_job")}
-            icon={<BsPauseFill />}
             onClick={props.onPause}
-          />
+          >
+            {t("manage.encode_admin.pause")}
+          </Button>
         </Show>
         <Show when={canResume()}>
-          <IconButton
-            size="sm"
+          <Button
+            size="xs"
             colorScheme="accent"
             aria-label={t("manage.encode_admin.resume_job")}
             title={t("manage.encode_admin.resume_job")}
-            icon={<BsPlayFill />}
             onClick={props.onResume}
-          />
+          >
+            {t("manage.encode_admin.resume")}
+          </Button>
         </Show>
         <Show
           when={!confirmingCancel()}
           fallback={
-            <HStack spacing="$2" alignItems="center">
-              <Text fontSize="$xs" color="$neutral11">
+            <HStack spacing="6px" alignItems="center" flexWrap="wrap">
+              <Text fontSize="11px" color={p().muted}>
                 {t("manage.encode_admin.confirm_cancel_job")}
               </Text>
               <Button
@@ -749,16 +685,17 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
             </HStack>
           }
         >
-          <IconButton
-            size="sm"
+          <Button
+            size="xs"
             colorScheme="danger"
             aria-label={t("manage.encode_admin.cancel_job")}
             title={t("manage.encode_admin.cancel_job")}
-            icon={<BsXCircle />}
             onClick={() => setConfirmingCancel(true)}
-          />
+          >
+            {t("manage.encode_admin.cancel")}
+          </Button>
         </Show>
-        <Spacer />
+        <Box flex="1" />
         <Button
           size="xs"
           colorScheme="neutral"
@@ -774,79 +711,78 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
           }
           onClick={props.onToggleExpanded}
         >
-          <HStack spacing="$1" alignItems="center">
-            <span
-              style={{
-                display: "inline-flex",
-                transform: props.expanded ? "rotate(180deg)" : "none",
-                transition: "transform 0.15s",
-              }}
-            >
-              <BsChevronDown size={14} />
-            </span>
-            <Text fontSize="$xs">{t("manage.encode_admin.details")}</Text>
-          </HStack>
+          <Text fontSize="11px">{t("manage.encode_admin.details")}</Text>
         </Button>
       </HStack>
 
       <Show when={props.expanded}>
         <Box
           w="$full"
-          p="$3"
-          rounded="$md"
+          p="10px"
+          rounded="6px"
           borderWidth="1px"
-          borderColor="$neutral5"
-          bg={detailBg()}
+          borderColor={p().cardBorder}
+          bgColor={p().input}
           css={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-            gap: "$3",
+            gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+            gap: "10px",
           }}
         >
           <Detail
             label={t("manage.encode_admin.detail_id")}
             value={props.job.id}
             mono
+            palette={p()}
           />
           <Detail
             label={t("manage.encode_admin.detail_owner")}
             value={props.job.owner_id || "—"}
             mono
+            palette={p()}
           />
           <Detail
             label={t("manage.encode_admin.detail_created")}
             value={formatLocal(props.job.created_at) ?? "—"}
+            palette={p()}
           />
           <Detail
             label={t("manage.encode_admin.detail_started")}
             value={formatLocal(props.job.started_at) ?? "—"}
+            palette={p()}
           />
           <Detail
             label={t("manage.encode_admin.detail_paused")}
             value={formatLocal(props.job.paused_at) ?? "—"}
+            palette={p()}
           />
           <Detail
             label={t("manage.encode_admin.detail_finished")}
             value={formatLocal(props.job.finished_at) ?? "—"}
+            palette={p()}
           />
           <Detail
             label={t("manage.encode_admin.detail_resolution")}
             value={resolutionText() ?? "—"}
+            palette={p()}
           />
           <Detail
             label={t("manage.encode_admin.detail_duration")}
             value={durationText() ?? "—"}
+            palette={p()}
           />
           <Detail
             label={t("manage.encode_admin.detail_output")}
             value={outputPath(props.job) || "—"}
             mono
+            palette={p()}
           />
           <Detail
             label={t("manage.encode_admin.detail_thread")}
             value={`${props.job.threads_requested ?? "—"} / ${
               props.job.threads_effective ?? "—"
             }`}
+            palette={p()}
           />
           <Show when={props.job.error_code || props.job.error}>
             <Detail
@@ -855,6 +791,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
                 props.job.error ? `: ${props.job.error}` : ""
               }`}
               danger
+              palette={p()}
             />
           </Show>
         </Box>

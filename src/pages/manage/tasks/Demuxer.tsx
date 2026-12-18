@@ -1,13 +1,4 @@
-import {
-  Badge,
-  Box,
-  Button,
-  Checkbox,
-  Heading,
-  HStack,
-  Text,
-  VStack,
-} from "@hope-ui/solid"
+import { Box, Button, Checkbox, HStack, Text, VStack } from "@hope-ui/solid"
 import {
   createMemo,
   createSignal,
@@ -18,6 +9,13 @@ import {
 } from "solid-js"
 import { FolderPicker, MediaFilePicker } from "~/components"
 import { useManageTitle, useRouter, useT } from "~/hooks"
+import {
+  TaskCard,
+  TaskPage,
+  TaskPill,
+  TaskSectionTitle,
+  useTaskPalette,
+} from "./taskUi"
 import type {
   MediaCapabilities,
   MediaDemuxProbeResponse,
@@ -86,6 +84,7 @@ const Demuxer = () => {
   const t = useT()
   useManageTitle("manage.sidemenu.demuxer")
   const { to } = useRouter()
+  const p = useTaskPalette()
 
   const [capabilities, setCapabilities] =
     createSignal<MediaCapabilities | null>(null)
@@ -282,481 +281,676 @@ const Demuxer = () => {
   }
 
   return (
-    <VStack w="$full" alignItems="start" spacing="$4" maxW="1000px">
-      <Heading size="lg">{t("manage.demuxer.title")}</Heading>
-      <Text fontSize="$sm" color="$neutral11">
-        {t("manage.demuxer.desc")}
-      </Text>
-
+    <TaskPage>
       <Show when={capsLoadError()}>
-        <Box
+        <HStack
           w="$full"
-          p="$3"
-          rounded="$md"
-          bgColor="$danger3"
-          color="$danger11"
+          spacing="8px"
+          alignItems="flex-start"
+          px="12px"
+          py="8px"
+          rounded="8px"
+          borderWidth="1px"
+          borderColor={p().roseBorder}
+          bgColor={p().roseBg}
+          color={p().roseText}
         >
-          <Text fontSize="$sm" role="alert">
+          <Text fontSize="11px" color="inherit" role="alert">
             {t("manage.demuxer.load_capabilities_failed", {
               message: capsLoadError() ?? "",
             })}
           </Text>
-        </Box>
+        </HStack>
       </Show>
 
       <Show when={!capsLoadError() && !capabilities()}>
-        <Box
-          w="$full"
-          p="$3"
-          rounded="$md"
-          bgColor="$neutral3"
-          color="$neutral11"
-        >
-          <Text fontSize="$sm">{t("manage.demuxer.capabilities_loading")}</Text>
-        </Box>
+        <Text fontSize="12px" color={p().muted}>
+          {t("manage.demuxer.capabilities_loading")}
+        </Text>
       </Show>
 
       <Show when={capabilities() && !capOk()}>
-        <Box
+        <HStack
           w="$full"
-          p="$3"
-          rounded="$md"
-          bgColor="$warning3"
-          color="$warning11"
+          spacing="8px"
+          alignItems="flex-start"
+          px="12px"
+          py="8px"
+          rounded="8px"
+          borderWidth="1px"
+          borderColor={p().amberBorder}
+          bgColor={p().amberBg}
+          color={p().amberText}
+          role="alert"
         >
           <Show
             when={capabilities()?.enabled === false}
             fallback={
-              <Text fontSize="$sm">
+              <Text fontSize="11px" color="inherit">
                 {t("manage.demuxer.capabilities_unavailable", {
                   reason: capabilities()?.reason ?? "",
                 })}
               </Text>
             }
           >
-            <Text fontSize="$sm">
+            <Text fontSize="11px" color="inherit">
               {t("manage.demuxer.capabilities_disabled")}
               <Show when={capabilities()?.reason}>
                 {` ${capabilities()?.reason}`}
               </Show>
             </Text>
           </Show>
-        </Box>
+        </HStack>
       </Show>
 
       <Show when={capOk()}>
-        <VStack
+        <Box
           w="$full"
-          spacing="$4"
-          p={{ "@initial": "$3", "@md": "$4" }}
-          borderWidth="1px"
-          borderColor="$neutral4"
-          rounded="$lg"
+          display="grid"
+          gridTemplateColumns={{
+            "@initial": "minmax(0, 1fr)",
+            "@xl": "minmax(0, 2fr) minmax(0, 1fr)",
+          }}
+          gap="14px"
+          alignItems="start"
         >
-          {/* Source */}
-          <VStack w="$full" alignItems="start" spacing="$2">
-            <Text fontWeight="bold">{t("manage.demuxer.source_label")}</Text>
+          <TaskCard>
+            <TaskSectionTitle label={t("manage.demuxer.source_label")} />
             <Button
               size="sm"
               colorScheme="accent"
+              w={{ "@initial": "$full", "@sm": "auto" }}
+              alignSelf={{ "@initial": "stretch", "@sm": "flex-start" }}
               onClick={() => setPickerOpen(true)}
             >
               {t("manage.demuxer.choose_source")}
             </Button>
             <Show when={sourcePath()}>
-              <Text
-                fontSize="$sm"
-                fontFamily="$mono"
-                css={{ wordBreak: "break-all" }}
+              <HStack
+                w="$full"
+                spacing="8px"
+                alignItems="flex-start"
+                px="10px"
+                py="8px"
+                rounded="8px"
+                borderWidth="1px"
+                borderColor={p().cardBorder}
+                bgColor={p().input}
+                color={p().textSoft}
               >
-                {sourcePath()}
-              </Text>
+                <Text
+                  fontSize="11px"
+                  fontFamily="$mono"
+                  color="inherit"
+                  css={{ wordBreak: "break-all" }}
+                >
+                  {sourcePath()}
+                </Text>
+              </HStack>
             </Show>
             <Show when={probing()}>
-              <Text fontSize="$sm" color="$neutral11" aria-live="polite">
+              <Text fontSize="11px" color={p().muted} aria-live="polite">
                 {t("manage.demuxer.probing")}
               </Text>
             </Show>
             <Show when={probeError()}>
-              <Text fontSize="$sm" color="$danger11" role="alert">
-                {t("manage.demuxer.probe_failed", {
-                  message: probeError() ?? "",
-                })}
-              </Text>
+              <HStack
+                spacing="8px"
+                alignItems="flex-start"
+                px="10px"
+                py="6px"
+                rounded="6px"
+                borderWidth="1px"
+                borderColor={p().roseBorderSoft}
+                bgColor={p().roseDeep}
+                color={p().roseText}
+                role="alert"
+              >
+                <Text fontSize="11px" color="inherit">
+                  {t("manage.demuxer.probe_failed", {
+                    message: probeError() ?? "",
+                  })}
+                </Text>
+              </HStack>
             </Show>
-          </VStack>
 
-          {/* Probe streams table */}
-          <Show when={probe()}>
-            {(result) => (
-              <VStack w="$full" alignItems="start" spacing="$2">
-                <HStack spacing="$2" flexWrap="wrap" alignItems="center">
-                  <Text fontSize="$sm" fontWeight="bold">
-                    {result().name}
-                  </Text>
-                  <Text fontSize="$xs" color="$neutral11">
-                    {getFileSize(result().size)}
-                  </Text>
-                  <Show when={result().format_name}>
-                    <Badge colorScheme="neutral">{result().format_name}</Badge>
-                  </Show>
-                  <Show when={result().duration_sec !== undefined}>
-                    <Text fontSize="$xs" color="$neutral11">
-                      {formatClock(result().duration_sec)}
+            <Show when={probe()}>
+              {(result) => (
+                <VStack w="$full" alignItems="stretch" spacing="10px">
+                  <HStack
+                    w="$full"
+                    spacing="6px"
+                    flexWrap="wrap"
+                    alignItems="center"
+                    pt="4px"
+                    borderTopWidth="1px"
+                    borderColor={p().borderSoft}
+                  >
+                    <Text
+                      fontSize="12px"
+                      fontWeight="600"
+                      color={p().text}
+                      css={{ wordBreak: "break-all" }}
+                    >
+                      {result().name}
                     </Text>
-                  </Show>
-                </HStack>
-                <Box
-                  w="$full"
-                  p="$1"
-                  shadow="$md"
-                  rounded="$lg"
-                  overflowX="auto"
-                >
+                    <Text fontSize="11px" fontFamily="$mono" color={p().muted}>
+                      {getFileSize(result().size)}
+                    </Text>
+                    <Show when={result().format_name}>
+                      <TaskPill
+                        label={result().format_name ?? ""}
+                        tone="neutral"
+                        palette={p()}
+                      />
+                    </Show>
+                    <Show when={result().duration_sec !== undefined}>
+                      <Text
+                        fontSize="11px"
+                        fontFamily="$mono"
+                        color={p().muted}
+                      >
+                        {formatClock(result().duration_sec)}
+                      </Text>
+                    </Show>
+                  </HStack>
+
                   <Show
                     when={(result().streams ?? []).length > 0}
                     fallback={
-                      <Text color="$neutral11" p="$2">
+                      <Text fontSize="12px" color={p().muted}>
                         {t("manage.demuxer.no_streams")}
                       </Text>
                     }
                   >
-                    <HStack w="$full" minW="980px" spacing="$2" p="$2">
-                      <Text w="3.5rem" {...headerProps}>
-                        {t("manage.demuxer.col_index")}
-                      </Text>
-                      <Text w="6rem" {...headerProps}>
-                        {t("manage.demuxer.col_kind")}
-                      </Text>
-                      <Text w="12rem" {...headerProps}>
-                        {t("manage.demuxer.col_codec")}
-                      </Text>
-                      <Text w="6rem" {...headerProps}>
-                        {t("manage.demuxer.col_language")}
-                      </Text>
-                      <Text w="10rem" {...headerProps}>
-                        {t("manage.demuxer.col_title")}
-                      </Text>
-                      <Text w="6rem" {...headerProps}>
-                        {t("manage.demuxer.col_duration")}
-                      </Text>
-                      <Text w="10rem" {...headerProps}>
-                        {t("manage.demuxer.col_video")}
-                      </Text>
-                      <Text w="11rem" {...headerProps}>
-                        {t("manage.demuxer.col_audio")}
-                      </Text>
-                      <Text w="8rem" {...headerProps}>
-                        {t("manage.demuxer.col_flags")}
-                      </Text>
-                      <Text w="11rem" {...headerProps}>
-                        {t("manage.demuxer.col_extractable")}
-                      </Text>
-                    </HStack>
-                    <For each={result().streams ?? []}>
-                      {(stream) => {
-                        const unsupportedStream = () =>
-                          unsupportedByIndex().get(stream.index)
-                        return (
-                          <HStack
-                            w="$full"
-                            minW="980px"
-                            spacing="$2"
-                            p="$2"
-                            alignItems="center"
-                            borderTopWidth="1px"
-                            borderColor="$neutral4"
-                          >
-                            <Text w="3.5rem" fontSize="$sm">
-                              {stream.index}
-                            </Text>
-                            <Text w="6rem" fontSize="$sm">
-                              {stream.kind}
-                            </Text>
-                            <VStack w="12rem" alignItems="start" spacing="0">
-                              <Text fontSize="$sm">{stream.codec}</Text>
-                              <Show when={stream.codec_long}>
-                                <Text fontSize="$xs" color="$neutral10">
-                                  {stream.codec_long}
+                    <VStack w="$full" spacing="8px" alignItems="stretch">
+                      <For each={result().streams ?? []}>
+                        {(stream) => {
+                          const unsupportedStream = () =>
+                            unsupportedByIndex().get(stream.index)
+                          return (
+                            <VStack
+                              w="$full"
+                              minW="0"
+                              alignItems="stretch"
+                              spacing="0"
+                              p="10px"
+                              rounded="8px"
+                              borderWidth="1px"
+                              borderColor={p().cardBorder}
+                              bgColor={p().panel}
+                            >
+                              <HStack
+                                w="$full"
+                                alignItems="center"
+                                justifyContent="space-between"
+                                gap="8px"
+                                flexWrap="wrap"
+                              >
+                                <HStack
+                                  spacing="6px"
+                                  alignItems="center"
+                                  flexWrap="wrap"
+                                  minW="0"
+                                >
+                                  <TaskPill
+                                    label={`#${stream.index}`}
+                                    tone="neutral"
+                                    palette={p()}
+                                  />
+                                  <TaskPill
+                                    label={stream.kind}
+                                    tone={
+                                      stream.kind === "video"
+                                        ? "indigo"
+                                        : stream.kind === "audio"
+                                          ? "sky"
+                                          : "amber"
+                                    }
+                                    palette={p()}
+                                  />
+                                  <Text
+                                    fontSize="12px"
+                                    fontWeight="500"
+                                    color={p().text}
+                                    css={{ wordBreak: "break-all" }}
+                                  >
+                                    {stream.codec}
+                                    <Show when={stream.codec_long}>
+                                      <Text
+                                        as="span"
+                                        fontSize="11px"
+                                        fontWeight="400"
+                                        color={p().muted}
+                                      >
+                                        {` · ${stream.codec_long}`}
+                                      </Text>
+                                    </Show>
+                                  </Text>
+                                </HStack>
+                                <HStack
+                                  spacing="4px"
+                                  alignItems="center"
+                                  flexWrap="wrap"
+                                  flexShrink={0}
+                                >
+                                  <Show when={stream.default}>
+                                    <TaskPill
+                                      label={t("manage.demuxer.flag_default")}
+                                      tone="emerald"
+                                      palette={p()}
+                                    />
+                                  </Show>
+                                  <Show when={stream.forced}>
+                                    <TaskPill
+                                      label={t("manage.demuxer.flag_forced")}
+                                      tone="sky"
+                                      palette={p()}
+                                    />
+                                  </Show>
+                                  <Show when={unsupportedStream()}>
+                                    <TaskPill
+                                      label={t("manage.demuxer.unsupported")}
+                                      tone="rose"
+                                      palette={p()}
+                                    />
+                                  </Show>
+                                  <Show
+                                    when={
+                                      !unsupportedStream() && stream.extractable
+                                    }
+                                  >
+                                    <TaskPill
+                                      label={t("manage.demuxer.extractable")}
+                                      tone="emerald"
+                                      palette={p()}
+                                    />
+                                  </Show>
+                                  <Show
+                                    when={
+                                      !unsupportedStream() &&
+                                      !stream.extractable
+                                    }
+                                  >
+                                    <TaskPill
+                                      label={t("manage.demuxer.unsupported")}
+                                      tone="rose"
+                                      palette={p()}
+                                    />
+                                  </Show>
+                                </HStack>
+                              </HStack>
+
+                              <Box
+                                w="$full"
+                                mt="8px"
+                                display="grid"
+                                gridTemplateColumns={{
+                                  "@initial": "repeat(2, minmax(0, 1fr))",
+                                  "@sm": "repeat(auto-fit, minmax(130px, 1fr))",
+                                }}
+                                gap="8px"
+                              >
+                                <VStack
+                                  alignItems="flex-start"
+                                  spacing="0"
+                                  minW="0"
+                                >
+                                  <Text
+                                    fontSize="10px"
+                                    fontWeight="500"
+                                    color={p().subtle}
+                                    letterSpacing="0.04em"
+                                    textTransform="uppercase"
+                                  >
+                                    {t("manage.demuxer.col_language")}
+                                  </Text>
+                                  <Text fontSize="11px" color={p().textSoft}>
+                                    {stream.language || "—"}
+                                  </Text>
+                                </VStack>
+                                <VStack
+                                  alignItems="flex-start"
+                                  spacing="0"
+                                  minW="0"
+                                >
+                                  <Text
+                                    fontSize="10px"
+                                    fontWeight="500"
+                                    color={p().subtle}
+                                    letterSpacing="0.04em"
+                                    textTransform="uppercase"
+                                  >
+                                    {t("manage.demuxer.col_title")}
+                                  </Text>
+                                  <Text
+                                    fontSize="11px"
+                                    color={p().textSoft}
+                                    title={stream.title}
+                                    css={{ wordBreak: "break-word" }}
+                                  >
+                                    {stream.title || "—"}
+                                  </Text>
+                                </VStack>
+                                <VStack
+                                  alignItems="flex-start"
+                                  spacing="0"
+                                  minW="0"
+                                >
+                                  <Text
+                                    fontSize="10px"
+                                    fontWeight="500"
+                                    color={p().subtle}
+                                    letterSpacing="0.04em"
+                                    textTransform="uppercase"
+                                  >
+                                    {t("manage.demuxer.col_duration")}
+                                  </Text>
+                                  <Text
+                                    fontSize="11px"
+                                    fontFamily="$mono"
+                                    color={p().textSoft}
+                                  >
+                                    {formatClock(stream.duration_sec)}
+                                  </Text>
+                                </VStack>
+                                <Show when={videoDetails(stream)}>
+                                  <VStack
+                                    alignItems="flex-start"
+                                    spacing="0"
+                                    minW="0"
+                                  >
+                                    <Text
+                                      fontSize="10px"
+                                      fontWeight="500"
+                                      color={p().subtle}
+                                      letterSpacing="0.04em"
+                                      textTransform="uppercase"
+                                    >
+                                      {t("manage.demuxer.col_video")}
+                                    </Text>
+                                    <Text fontSize="11px" color={p().textSoft}>
+                                      {videoDetails(stream)}
+                                    </Text>
+                                  </VStack>
+                                </Show>
+                                <Show when={audioDetails(stream)}>
+                                  <VStack
+                                    alignItems="flex-start"
+                                    spacing="0"
+                                    minW="0"
+                                  >
+                                    <Text
+                                      fontSize="10px"
+                                      fontWeight="500"
+                                      color={p().subtle}
+                                      letterSpacing="0.04em"
+                                      textTransform="uppercase"
+                                    >
+                                      {t("manage.demuxer.col_audio")}
+                                    </Text>
+                                    <Text fontSize="11px" color={p().textSoft}>
+                                      {audioDetails(stream)}
+                                    </Text>
+                                  </VStack>
+                                </Show>
+                              </Box>
+
+                              <Show
+                                when={
+                                  unsupportedStream() ||
+                                  (!stream.extractable &&
+                                    stream.not_extractable_reason)
+                                }
+                              >
+                                <Text
+                                  mt="8px"
+                                  fontSize="11px"
+                                  color={p().roseText}
+                                  css={{ wordBreak: "break-all" }}
+                                >
+                                  {unsupportedStream()
+                                    ? [
+                                        unsupportedStream()?.error_code,
+                                        unsupportedStream()?.message,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(": ")
+                                    : stream.not_extractable_reason}
                                 </Text>
                               </Show>
                             </VStack>
-                            <Text w="6rem" fontSize="$sm">
-                              {stream.language || "—"}
-                            </Text>
-                            <Text
-                              w="10rem"
-                              fontSize="$sm"
-                              css={{
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                              }}
-                              title={stream.title}
-                            >
-                              {stream.title || "—"}
-                            </Text>
-                            <Text w="6rem" fontSize="$sm">
-                              {formatClock(stream.duration_sec)}
-                            </Text>
-                            <Text w="10rem" fontSize="$sm">
-                              {videoDetails(stream) || "—"}
-                            </Text>
-                            <Text w="11rem" fontSize="$sm">
-                              {audioDetails(stream) || "—"}
-                            </Text>
-                            <HStack w="8rem" spacing="$1" flexWrap="wrap">
-                              <Show
-                                when={stream.default}
-                                fallback={
-                                  <Show when={stream.forced}>
-                                    <Badge colorScheme="info">
-                                      {t("manage.demuxer.flag_forced")}
-                                    </Badge>
-                                  </Show>
-                                }
-                              >
-                                <Badge colorScheme="success">
-                                  {t("manage.demuxer.flag_default")}
-                                </Badge>
-                              </Show>
-                              <Show when={stream.default && stream.forced}>
-                                <Badge colorScheme="info">
-                                  {t("manage.demuxer.flag_forced")}
-                                </Badge>
-                              </Show>
-                              <Show when={!stream.default && !stream.forced}>
-                                <Text fontSize="$sm" color="$neutral10">
-                                  —
-                                </Text>
-                              </Show>
-                            </HStack>
-                            <Box w="11rem">
-                              <Show
-                                when={unsupportedStream()}
-                                fallback={
-                                  <Show
-                                    when={stream.extractable}
-                                    fallback={
-                                      <VStack alignItems="start" spacing="0">
-                                        <Badge colorScheme="danger">
-                                          {t("manage.demuxer.unsupported")}
-                                        </Badge>
-                                        <Show
-                                          when={stream.not_extractable_reason}
-                                        >
-                                          <Text
-                                            fontSize="$xs"
-                                            color="$danger11"
-                                          >
-                                            {stream.not_extractable_reason}
-                                          </Text>
-                                        </Show>
-                                      </VStack>
-                                    }
-                                  >
-                                    <Badge colorScheme="success">
-                                      {t("manage.demuxer.extractable")}
-                                    </Badge>
-                                  </Show>
-                                }
-                              >
-                                {(item) => (
-                                  <VStack alignItems="start" spacing="0">
-                                    <Badge colorScheme="danger">
-                                      {t("manage.demuxer.unsupported")}
-                                    </Badge>
-                                    <Text
-                                      fontSize="$xs"
-                                      color="$danger11"
-                                      css={{ wordBreak: "break-all" }}
-                                    >
-                                      {[item().error_code, item().message]
-                                        .filter(Boolean)
-                                        .join(": ")}
-                                    </Text>
-                                  </VStack>
-                                )}
-                              </Show>
-                            </Box>
-                          </HStack>
-                        )
-                      }}
-                    </For>
+                          )
+                        }}
+                      </For>
+                    </VStack>
                   </Show>
-                </Box>
-              </VStack>
-            )}
-          </Show>
-
-          {/* Destination */}
-          <VStack w="$full" alignItems="start" spacing="$2">
-            <Text fontWeight="bold">{t("manage.demuxer.destination")}</Text>
-            <FolderPicker
-              id="demuxer-destination"
-              value={dstDir()}
-              onChange={onDstChange}
-              placeholder={t("global.choose_or_input_path")}
-            />
-            <Show when={!dstDir().trim()}>
-              <Text fontSize="$xs" color="$warning11">
-                {t("manage.demuxer.destination_required")}
-              </Text>
+                </VStack>
+              )}
             </Show>
-            <Show when={targetDirText()}>
-              <Text
-                fontSize="$sm"
-                fontFamily="$mono"
-                css={{ wordBreak: "break-all" }}
-              >
-                {t("manage.demuxer.target_dir", { path: targetDirText() })}
-              </Text>
-            </Show>
-          </VStack>
+          </TaskCard>
 
-          {/* Plan warnings */}
-          <Show when={plan()?.conflict}>
-            <Box
-              w="$full"
-              p="$3"
-              rounded="$md"
-              bgColor="$warning3"
-              color="$warning11"
-            >
-              <Text fontSize="$sm" role="alert">
-                {t("manage.demuxer.conflict_warning")}
-              </Text>
-            </Box>
-          </Show>
-          <Show
-            when={
-              dstDir().trim() !== "" &&
-              plan() &&
-              !plan()?.atomic_publish_supported
-            }
+          <Box
+            w="$full"
+            minW="0"
+            position={{ "@initial": "static", "@xl": "sticky" }}
+            top="16px"
           >
-            <Box
-              w="$full"
-              p="$3"
-              rounded="$md"
-              bgColor="$warning3"
-              color="$warning11"
-            >
-              <Text fontSize="$sm" role="alert">
-                {t("manage.demuxer.atomic_warning")}
-              </Text>
-            </Box>
-          </Show>
-
-          {/* Planned outputs */}
-          <Show when={plan()}>
-            {(currentPlan) => (
-              <VStack w="$full" alignItems="start" spacing="$2">
-                <Heading size="lg">{t("manage.demuxer.outputs_title")}</Heading>
-                <Show
-                  when={(currentPlan().outputs ?? []).length > 0}
-                  fallback={
-                    <Text color="$neutral11">
-                      {t("manage.demuxer.no_outputs")}
-                    </Text>
-                  }
+            <TaskCard>
+              <TaskSectionTitle label={t("manage.demuxer.destination")} />
+              <FolderPicker
+                id="demuxer-destination"
+                value={dstDir()}
+                onChange={onDstChange}
+                placeholder={t("global.choose_or_input_path")}
+              />
+              <Show when={!dstDir().trim()}>
+                <Text fontSize="11px" color={p().amberText}>
+                  {t("manage.demuxer.destination_required")}
+                </Text>
+              </Show>
+              <Show when={targetDirText()}>
+                <Text
+                  fontSize="11px"
+                  fontFamily="$mono"
+                  color={p().muted}
+                  css={{ wordBreak: "break-all" }}
                 >
-                  <VStack w="$full" alignItems="stretch" spacing="$1">
-                    <For each={currentPlan().outputs}>
-                      {(output) => (
-                        <HStack
-                          spacing="$2"
-                          alignItems="center"
-                          flexWrap="wrap"
-                        >
-                          <Badge colorScheme="neutral">{output.kind}</Badge>
-                          <Text
-                            fontSize="$sm"
-                            fontFamily="$mono"
-                            css={{ wordBreak: "break-all" }}
-                          >
-                            {output.name}
-                          </Text>
-                          <Text
-                            fontSize="$xs"
-                            color="$neutral11"
-                            fontFamily="$mono"
-                            css={{ wordBreak: "break-all" }}
-                          >
-                            {output.path}
-                          </Text>
-                          <Show when={output.language}>
-                            <Text fontSize="$xs" color="$neutral11">
-                              {output.language}
-                            </Text>
-                          </Show>
-                        </HStack>
-                      )}
-                    </For>
-                  </VStack>
-                </Show>
-              </VStack>
-            )}
-          </Show>
+                  {t("manage.demuxer.target_dir", {
+                    path: targetDirText(),
+                  })}
+                </Text>
+              </Show>
 
-          <HStack spacing="$4" flexWrap="wrap">
-            <Checkbox
-              checked={overwrite()}
-              onChange={(e) => setOverwrite(e.currentTarget.checked)}
-            >
-              {t("manage.demuxer.overwrite")}
-            </Checkbox>
-            <Checkbox
-              checked={deleteSource()}
-              onChange={(e) => setDeleteSource(e.currentTarget.checked)}
-            >
-              {t("manage.demuxer.delete_source")}
-            </Checkbox>
-          </HStack>
-
-          <Show when={submitError()}>
-            <Text fontSize="$sm" color="$danger11" role="alert">
-              {submitError()}
-            </Text>
-          </Show>
-
-          <Button
-            colorScheme="accent"
-            loading={submitting()}
-            disabled={!canSubmit()}
-            onClick={() => void submit()}
-          >
-            {submitting()
-              ? t("manage.demuxer.submitting")
-              : t("manage.demuxer.submit")}
-          </Button>
-
-          <Show when={submittedJob()}>
-            {(submitted) => (
-              <VStack w="$full" alignItems="start" spacing="$2">
-                <HStack spacing="$2" flexWrap="wrap" alignItems="center">
-                  <Text fontSize="$sm" fontWeight="bold">
-                    {t("manage.demuxer.submitted_job", {
-                      jobId: submitted().job.id,
-                    })}
+              <Show when={plan()?.conflict}>
+                <HStack
+                  spacing="8px"
+                  alignItems="flex-start"
+                  px="10px"
+                  py="6px"
+                  rounded="6px"
+                  borderWidth="1px"
+                  borderColor={p().amberBorder}
+                  bgColor={p().amberBg}
+                  color={p().amberText}
+                  role="alert"
+                >
+                  <Text fontSize="11px" color="inherit">
+                    {t("manage.demuxer.conflict_warning")}
                   </Text>
-                  <Show when={submitted().deduplicated}>
-                    <Badge colorScheme="info">
-                      {t("manage.demuxer.submitted_deduplicated")}
-                    </Badge>
-                  </Show>
                 </HStack>
-                <Button
-                  size="sm"
-                  colorScheme="accent"
-                  onClick={() => to("/@manage/tasks/demuxer-tasks")}
+              </Show>
+              <Show
+                when={
+                  dstDir().trim() !== "" &&
+                  plan() &&
+                  !plan()?.atomic_publish_supported
+                }
+              >
+                <HStack
+                  spacing="8px"
+                  alignItems="flex-start"
+                  px="10px"
+                  py="6px"
+                  rounded="6px"
+                  borderWidth="1px"
+                  borderColor={p().amberBorder}
+                  bgColor={p().amberBg}
+                  color={p().amberText}
+                  role="alert"
                 >
-                  {t("manage.demuxer.view_demuxer_tasks")}
-                </Button>
-              </VStack>
-            )}
-          </Show>
-        </VStack>
+                  <Text fontSize="11px" color="inherit">
+                    {t("manage.demuxer.atomic_warning")}
+                  </Text>
+                </HStack>
+              </Show>
+
+              <Show when={plan()}>
+                {(currentPlan) => (
+                  <VStack
+                    w="$full"
+                    alignItems="stretch"
+                    spacing="6px"
+                    pt="10px"
+                    borderTopWidth="1px"
+                    borderColor={p().borderSoft}
+                  >
+                    <Text
+                      fontSize="11px"
+                      fontWeight="600"
+                      letterSpacing="0.05em"
+                      textTransform="uppercase"
+                      color={p().textSoft}
+                    >
+                      {t("manage.demuxer.outputs_title")}
+                    </Text>
+                    <Show
+                      when={(currentPlan().outputs ?? []).length > 0}
+                      fallback={
+                        <Text fontSize="11px" color={p().muted}>
+                          {t("manage.demuxer.no_outputs")}
+                        </Text>
+                      }
+                    >
+                      <VStack w="$full" alignItems="stretch" spacing="6px">
+                        <For each={currentPlan().outputs}>
+                          {(output) => (
+                            <VStack
+                              w="$full"
+                              alignItems="stretch"
+                              spacing="2px"
+                              p="8px"
+                              rounded="6px"
+                              borderWidth="1px"
+                              borderColor={p().cardBorder}
+                              bgColor={p().input}
+                            >
+                              <HStack
+                                spacing="6px"
+                                alignItems="center"
+                                flexWrap="wrap"
+                              >
+                                <TaskPill
+                                  label={output.kind}
+                                  tone="neutral"
+                                  palette={p()}
+                                />
+                                <Text
+                                  fontSize="11px"
+                                  fontFamily="$mono"
+                                  color={p().text}
+                                  css={{ wordBreak: "break-all" }}
+                                >
+                                  {output.name}
+                                </Text>
+                                <Show when={output.language}>
+                                  <Text fontSize="10px" color={p().muted}>
+                                    {output.language}
+                                  </Text>
+                                </Show>
+                              </HStack>
+                              <Text
+                                fontSize="10px"
+                                fontFamily="$mono"
+                                color={p().subtle}
+                                css={{ wordBreak: "break-all" }}
+                              >
+                                {output.path}
+                              </Text>
+                            </VStack>
+                          )}
+                        </For>
+                      </VStack>
+                    </Show>
+                  </VStack>
+                )}
+              </Show>
+
+              <HStack spacing="14px" flexWrap="wrap" pt="4px">
+                <Checkbox
+                  checked={overwrite()}
+                  onChange={(e) => setOverwrite(e.currentTarget.checked)}
+                >
+                  {t("manage.demuxer.overwrite")}
+                </Checkbox>
+                <Checkbox
+                  checked={deleteSource()}
+                  onChange={(e) => setDeleteSource(e.currentTarget.checked)}
+                >
+                  {t("manage.demuxer.delete_source")}
+                </Checkbox>
+              </HStack>
+
+              <Show when={submitError()}>
+                <Text fontSize="11px" color={p().roseText} role="alert">
+                  {submitError()}
+                </Text>
+              </Show>
+
+              <Button
+                size="sm"
+                w="$full"
+                colorScheme="accent"
+                loading={submitting()}
+                disabled={!canSubmit()}
+                onClick={() => void submit()}
+              >
+                {submitting()
+                  ? t("manage.demuxer.submitting")
+                  : t("manage.demuxer.submit")}
+              </Button>
+
+              <Show when={submittedJob()}>
+                {(submitted) => (
+                  <VStack w="$full" alignItems="stretch" spacing="8px">
+                    <HStack spacing="6px" flexWrap="wrap" alignItems="center">
+                      <Text fontSize="12px" fontWeight="500" color={p().text}>
+                        {t("manage.demuxer.submitted_job", {
+                          jobId: submitted().job.id,
+                        })}
+                      </Text>
+                      <Show when={submitted().deduplicated}>
+                        <TaskPill
+                          label={t("manage.demuxer.submitted_deduplicated")}
+                          tone="sky"
+                          palette={p()}
+                        />
+                      </Show>
+                    </HStack>
+                    <Button
+                      size="sm"
+                      colorScheme="accent"
+                      variant="outline"
+                      onClick={() => to("/@manage/tasks/demuxer-tasks")}
+                    >
+                      {t("manage.demuxer.view_demuxer_tasks")}
+                    </Button>
+                  </VStack>
+                )}
+              </Show>
+            </TaskCard>
+          </Box>
+        </Box>
       </Show>
 
       <MediaFilePicker
@@ -765,7 +959,7 @@ const Demuxer = () => {
         onSelect={onSourceSelected}
         role="demux"
       />
-    </VStack>
+    </TaskPage>
   )
 }
 

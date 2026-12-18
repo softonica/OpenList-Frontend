@@ -3,11 +3,9 @@ import {
   Button,
   Checkbox,
   HStack,
-  Icon,
   Input,
   Modal,
   ModalBody,
-  ModalCloseButton,
   ModalContent,
   ModalFooter,
   ModalHeader,
@@ -16,7 +14,6 @@ import {
   Text,
   VStack,
 } from "@hope-ui/solid"
-import { TbFile, TbFolder } from "solid-icons/tb"
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import { useT } from "~/hooks"
 import { password } from "~/store"
@@ -222,7 +219,6 @@ export const MediaFilePicker = (props: MediaFilePickerProps) => {
     <Modal size="xl" opened={props.opened} onClose={props.onClose}>
       <ModalOverlay />
       <ModalContent>
-        <ModalCloseButton aria-label={t("manage.media_picker.close")} />
         <ModalHeader>{title()}</ModalHeader>
         <ModalBody>
           <VStack w="$full" alignItems="stretch" spacing="$3">
@@ -349,11 +345,6 @@ export const MediaFilePicker = (props: MediaFilePickerProps) => {
                                     checked={selected().includes(fullPath())}
                                     onChange={() => toggleFile(fullPath())}
                                   />
-                                  <Icon
-                                    as={TbFile}
-                                    color="$neutral10"
-                                    flexShrink={0}
-                                  />
                                   <Button
                                     size="sm"
                                     variant="ghost"
@@ -397,11 +388,6 @@ export const MediaFilePicker = (props: MediaFilePickerProps) => {
                                 minW="0"
                               >
                                 <Box w="24px" flexShrink={0} />
-                                <Icon
-                                  as={TbFolder}
-                                  color="$warning9"
-                                  flexShrink={0}
-                                />
                                 <Button
                                   size="sm"
                                   variant="ghost"

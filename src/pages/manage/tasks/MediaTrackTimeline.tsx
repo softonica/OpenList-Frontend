@@ -95,14 +95,20 @@ export default function MediaTrackTimeline(props: MediaTrackTimelineProps) {
               <Text
                 flex="1"
                 minW="0"
-                fontSize="$sm"
+                fontSize="12px"
                 fontWeight="$medium"
+                color="var(--eb-text)"
                 title={track.label}
                 css={ellipsis}
               >
                 {track.label}
               </Text>
-              <Text fontSize="$xs" color="$neutral10" flexShrink={0}>
+              <Text
+                fontSize="11px"
+                fontFamily="$mono"
+                color="var(--eb-muted)"
+                flexShrink={0}
+              >
                 {metaText(track)}
               </Text>
             </HStack>
@@ -110,7 +116,9 @@ export default function MediaTrackTimeline(props: MediaTrackTimelineProps) {
               w="$full"
               h="18px"
               rounded="$full"
-              bg="$neutral4"
+              bg="var(--eb-border)"
+              borderWidth="1px"
+              borderColor="var(--eb-border-soft)"
               role="img"
               aria-label={ariaText(track)}
               title={ariaText(track)}
@@ -128,7 +136,7 @@ export default function MediaTrackTimeline(props: MediaTrackTimelineProps) {
               />
               <Show when={track.delayMs}>
                 <Box
-                  bg="$neutral12"
+                  bg="var(--eb-text)"
                   title={t("manage.media_timeline.delay_aria", {
                     delay: track.delayMs ?? 0,
                   })}

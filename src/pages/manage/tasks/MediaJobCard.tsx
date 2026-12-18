@@ -1,29 +1,21 @@
 import {
-  Badge,
   Box,
   Button,
   Flex,
   HStack,
-  Icon,
   Modal,
   ModalBody,
-  ModalCloseButton,
   ModalContent,
   ModalFooter,
   ModalHeader,
   ModalOverlay,
-  Progress,
-  ProgressIndicator,
-  Spacer,
   Text,
   VStack,
-  useColorModeValue,
 } from "@hope-ui/solid"
 import type { SystemStyleObject } from "@hope-ui/solid"
-import { BsChevronDown, BsFilm } from "solid-icons/bs"
 import { createEffect, createSignal, For, on, Show } from "solid-js"
 import { useT } from "~/hooks"
-import type { MediaJobSummary } from "~/types/media"
+import type { MediaJobSummary, MediaStatus } from "~/types/media"
 import {
   formatBytes,
   formatPercent,
@@ -32,9 +24,10 @@ import {
   outputPath as jobOutputPath,
   phaseLabelKey,
   progressIsIndeterminate,
-  statusColor,
   statusLabelKey,
 } from "~/utils/mediaFormat"
+import { statusBorderColor, TaskPill, useTaskPalette } from "./taskUi"
+import type { BadgeTone, Palette } from "./taskUi"
 
 export interface MediaJobCardProps {
   job: MediaJobSummary
@@ -65,20 +58,47 @@ const formatLocal = (value?: string | null) => {
   return date.toLocaleString()
 }
 
+const mediaStatusTone = (status: MediaStatus): BadgeTone => {
+  switch (status) {
+    case "downloading":
+    case "uploading":
+      return "sky"
+    case "processing":
+      return "indigo"
+    case "pending":
+      return "amber"
+    case "done":
+      return "emerald"
+    case "failed":
+      return "rose"
+    case "cancelled":
+    default:
+      return "neutral"
+  }
+}
+
 interface StatProps {
   label: string
   value: string
   title?: string
+  palette: Palette
 }
 
 const Stat = (props: StatProps) => (
   <VStack alignItems="flex-start" spacing="0" minW="0">
-    <Text fontSize="$xs" color="$neutral10" letterSpacing="0.04em">
+    <Text
+      fontSize="10px"
+      fontWeight="500"
+      color={props.palette.subtle}
+      letterSpacing="0.04em"
+      textTransform="uppercase"
+    >
       {props.label}
     </Text>
     <Text
-      fontSize="$sm"
-      fontWeight="$medium"
+      fontSize="12px"
+      fontWeight="500"
+      color={props.palette.text}
       title={props.title}
       css={ellipsis}
     >
@@ -92,16 +112,23 @@ interface DetailProps {
   value: string
   mono?: boolean
   danger?: boolean
+  palette: Palette
 }
 
 const Detail = (props: DetailProps) => (
   <VStack alignItems="flex-start" spacing="0" minW="0">
-    <Text fontSize="$xs" color="$neutral10" letterSpacing="0.04em">
+    <Text
+      fontSize="10px"
+      fontWeight="500"
+      color={props.palette.subtle}
+      letterSpacing="0.04em"
+      textTransform="uppercase"
+    >
       {props.label}
     </Text>
     <Text
-      fontSize="$xs"
-      color={props.danger ? "$danger11" : "$neutral12"}
+      fontSize="11px"
+      color={props.danger ? props.palette.roseText : props.palette.textSoft}
       fontFamily={props.mono ? "$mono" : undefined}
       title={props.value}
       css={{ wordBreak: "break-all" }}
@@ -113,6 +140,7 @@ const Detail = (props: DetailProps) => (
 
 export default function MediaJobCard(props: MediaJobCardProps) {
   const t = useT()
+  const p = useTaskPalette()
   const [confirmOpen, setConfirmOpen] = createSignal(false)
 
   // A stale confirmation must never survive a job/status change (e.g. a
@@ -124,10 +152,6 @@ export default function MediaJobCard(props: MediaJobCardProps) {
       { defer: true },
     ),
   )
-
-  const cardBg = useColorModeValue("$neutral1", "$neutral2")
-  const tileBg = useColorModeValue("$neutral3", "$neutral4")
-  const detailBg = useColorModeValue("$neutral2", "$neutral3")
 
   const isActive = () => isActiveMediaStatus(props.job.status)
   const indeterminate = () => progressIsIndeterminate(props.job)
@@ -182,88 +206,88 @@ export default function MediaJobCard(props: MediaJobCardProps) {
       ? `${warning.code}: ${warning.message} (${warning.field})`
       : `${warning.code}: ${warning.message}`
 
-  const subline = () =>
-    `${t(statusLabelKey(props.job.status))} · ${t(
-      phaseLabelKey(props.job.phase),
-    )}`
-
   return (
     <VStack
       w="$full"
       alignItems="stretch"
-      spacing="$3"
-      p="$3"
-      rounded="$lg"
+      spacing="10px"
+      p={{ "@initial": "10px", "@sm": "12px" }}
+      rounded="8px"
       borderWidth="1px"
-      borderColor="$neutral5"
-      bg={cardBg()}
-      shadow="$sm"
+      borderColor={statusBorderColor(mediaStatusTone(props.job.status), p())}
+      bgColor={p().panel}
       minW="0"
+      title={t(statusLabelKey(props.job.status))}
     >
-      <Flex w="$full" alignItems="flex-start" gap="$3">
-        <Flex
-          w="40px"
-          h="40px"
-          flexShrink={0}
-          alignItems="center"
-          justifyContent="center"
-          rounded="$md"
-          borderWidth="1px"
-          borderColor="$neutral5"
-          bg={tileBg()}
-          color={props.job.kind === "mux" ? "$accent9" : "$info9"}
-        >
-          <Icon as={BsFilm} boxSize="$5" />
-        </Flex>
-        <VStack flex="1" minW="0" alignItems="flex-start" spacing="$1">
+      <Flex w="$full" alignItems="flex-start" gap="10px">
+        <VStack flex="1" minW="0" alignItems="flex-start" spacing="4px">
           <Text
             w="$full"
-            fontWeight="$semibold"
+            fontSize="12px"
+            fontWeight="600"
+            color={p().text}
             title={destinationText()}
             css={ellipsis}
           >
             {titleText()}
           </Text>
-          <Text fontSize="$xs" color="$neutral11" css={ellipsis}>
-            {subline()}
-          </Text>
-          <HStack gap="$1" flexWrap="wrap">
-            <Badge
-              colorScheme={props.job.kind === "mux" ? "accent" : "info"}
-              variant="subtle"
-            >
-              {t(`manage.media_tasks.kind_${props.job.kind}`)}
-            </Badge>
-            <Badge colorScheme="neutral" variant="subtle">
-              {t(`manage.media_tasks.mode_${props.job.mode}`)}
-            </Badge>
-            <Badge colorScheme={statusColor(props.job.status)}>
-              {t(statusLabelKey(props.job.status))}
-            </Badge>
+          <HStack gap="6px" flexWrap="wrap">
+            <TaskPill
+              label={t(`manage.media_tasks.kind_${props.job.kind}`)}
+              tone={props.job.kind === "mux" ? "indigo" : "sky"}
+              palette={p()}
+            />
+            <TaskPill
+              label={t(`manage.media_tasks.mode_${props.job.mode}`)}
+              tone="neutral"
+              palette={p()}
+            />
           </HStack>
         </VStack>
       </Flex>
 
-      <HStack w="$full" spacing="$2" alignItems="center">
-        <Progress
+      <HStack w="$full" spacing="10px" alignItems="center">
+        <Box
           flex="1"
           minW="0"
-          w="$full"
-          size="sm"
+          h="6px"
           rounded="$full"
-          trackColor="$neutral4"
-          indeterminate={indeterminate()}
-          value={indeterminate() ? undefined : progressValue() * 100}
+          bgColor={p().border}
+          overflow="hidden"
+          role="progressbar"
           aria-label={t("manage.media_tasks.progress")}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={
+            indeterminate() ? undefined : Math.round(progressValue() * 100)
+          }
         >
-          <ProgressIndicator
-            color={props.job.kind === "mux" ? "$accent9" : "$info9"}
-            rounded="$full"
-          />
-        </Progress>
+          <Show when={!indeterminate()}>
+            <Box
+              h="$full"
+              rounded="$full"
+              css={{
+                width: `${progressValue() * 100}%`,
+                backgroundImage: `linear-gradient(90deg, ${p().skyDot}, ${p().indigo})`,
+              }}
+            />
+          </Show>
+          <Show when={indeterminate()}>
+            <Box
+              h="$full"
+              w="$full"
+              css={{
+                opacity: 0.45,
+                backgroundImage: `linear-gradient(90deg, ${p().skyDot}, ${p().indigo})`,
+              }}
+            />
+          </Show>
+        </Box>
         <Text
-          fontSize="$xs"
-          color="$neutral11"
+          fontSize="11px"
+          fontFamily="$mono"
+          fontWeight="500"
+          color={p().muted}
           flexShrink={0}
           aria-live="polite"
         >
@@ -274,62 +298,73 @@ export default function MediaJobCard(props: MediaJobCardProps) {
       <Box
         w="$full"
         display="grid"
-        gridTemplateColumns="repeat(auto-fit, minmax(120px, 1fr))"
-        gap="$3"
+        gridTemplateColumns="repeat(auto-fit, minmax(110px, 1fr))"
+        gap="10px"
       >
         <Stat
           label={t("manage.media_tasks.detail_created")}
           value={formatLocal(props.job.created_at) ?? "—"}
+          palette={p()}
         />
         <Stat
           label={t("manage.media_tasks.detail_started")}
           value={formatLocal(props.job.started_at) ?? "—"}
+          palette={p()}
         />
         <Stat
           label={t("manage.media_tasks.detail_finished")}
           value={formatLocal(props.job.finished_at) ?? "—"}
+          palette={p()}
         />
         <Stat
           label={t("manage.media_tasks.phase")}
           value={t(phaseLabelKey(props.job.phase))}
+          palette={p()}
         />
       </Box>
 
-      <VStack w="$full" alignItems="stretch" spacing="$1" minW="0">
-        <HStack spacing="$2" alignItems="flex-start" minW="0">
-          <Text fontSize="$xs" color="$neutral10" flexShrink={0}>
-            {t("manage.media_tasks.detail_source")}
-          </Text>
-          <Text
-            flex="1"
-            minW="0"
-            fontSize="$xs"
-            fontFamily="$mono"
-            title={props.job.source_path}
-            css={{ wordBreak: "break-all" }}
-          >
-            {props.job.source_path || "—"}
-          </Text>
-        </HStack>
-        <HStack spacing="$2" alignItems="flex-start" minW="0">
-          <Text fontSize="$xs" color="$neutral10" flexShrink={0}>
-            {t("manage.media_tasks.detail_destination")}
-          </Text>
-          <Text
-            flex="1"
-            minW="0"
-            fontSize="$xs"
-            fontFamily="$mono"
-            title={destinationText()}
-            css={{ wordBreak: "break-all" }}
-          >
-            {destinationText()}
-          </Text>
-        </HStack>
+      <VStack w="$full" alignItems="stretch" spacing="4px" minW="0">
+        <Text
+          fontSize="10px"
+          fontWeight="500"
+          color={p().subtle}
+          letterSpacing="0.04em"
+          textTransform="uppercase"
+        >
+          {t("manage.media_tasks.detail_source")}
+        </Text>
+        <Text
+          fontSize="11px"
+          fontFamily="$mono"
+          color={p().textSoft}
+          title={props.job.source_path}
+          css={{ wordBreak: "break-all" }}
+        >
+          {props.job.source_path || "—"}
+        </Text>
+        <Text
+          fontSize="10px"
+          fontWeight="500"
+          color={p().subtle}
+          letterSpacing="0.04em"
+          textTransform="uppercase"
+          mt="2px"
+        >
+          {t("manage.media_tasks.detail_destination")}
+        </Text>
+        <Text
+          fontSize="11px"
+          fontFamily="$mono"
+          color={p().textSoft}
+          title={destinationText()}
+          css={{ wordBreak: "break-all" }}
+        >
+          {destinationText()}
+        </Text>
         <Show when={props.job.source_paths?.length}>
           <Text
-            fontSize="$xs"
-            color="$neutral10"
+            fontSize="11px"
+            color={p().muted}
             css={{ wordBreak: "break-all" }}
           >
             {props.job.source_paths.join(" → ")}
@@ -338,33 +373,53 @@ export default function MediaJobCard(props: MediaJobCardProps) {
       </VStack>
 
       <Show when={errorText()}>
-        <Text
-          fontSize="$xs"
-          color="$danger11"
+        <HStack
+          spacing="6px"
+          alignItems="flex-start"
+          px="10px"
+          py="6px"
+          rounded="6px"
+          borderWidth="1px"
+          borderColor={p().roseBorderSoft}
+          bgColor={p().roseDeep}
+          color={p().roseText}
+          fontSize="11px"
+          lineHeight="1.4"
           role="alert"
-          css={{ wordBreak: "break-word" }}
         >
-          {errorText()}
-        </Text>
+          <Text
+            fontSize="11px"
+            color="inherit"
+            css={{ wordBreak: "break-word" }}
+          >
+            {errorText()}
+          </Text>
+        </HStack>
       </Show>
 
       <Show when={warnings().length > 0}>
-        <VStack w="$full" alignItems="stretch" spacing="$1">
+        <VStack w="$full" alignItems="stretch" spacing="4px">
           <For each={warnings()}>
             {(warning) => (
-              <Text
-                fontSize="$xs"
-                color="$warning11"
-                css={{ wordBreak: "break-word" }}
+              <HStack
+                spacing="6px"
+                alignItems="flex-start"
+                color={p().amberText}
               >
-                {warningText(warning)}
-              </Text>
+                <Text
+                  fontSize="11px"
+                  color="inherit"
+                  css={{ wordBreak: "break-word" }}
+                >
+                  {warningText(warning)}
+                </Text>
+              </HStack>
             )}
           </For>
         </VStack>
       </Show>
 
-      <HStack w="$full" spacing="$2" flexWrap="wrap" alignItems="center">
+      <HStack w="$full" spacing="6px" flexWrap="wrap" alignItems="center">
         <Show when={isActive()}>
           <Button
             size="xs"
@@ -380,7 +435,7 @@ export default function MediaJobCard(props: MediaJobCardProps) {
             {t("manage.media_tasks.cancel")}
           </Button>
         </Show>
-        <Spacer />
+        <Box flex="1" />
         <Button
           size="xs"
           colorScheme="neutral"
@@ -397,86 +452,86 @@ export default function MediaJobCard(props: MediaJobCardProps) {
           aria-expanded={props.expanded}
           onClick={props.onToggleExpanded}
         >
-          <HStack spacing="$1" alignItems="center">
-            <span
-              style={{
-                display: "inline-flex",
-                transform: props.expanded ? "rotate(180deg)" : "none",
-                transition: "transform 0.15s",
-              }}
-            >
-              <BsChevronDown size={14} />
-            </span>
-            <Text fontSize="$xs">{t("manage.media_tasks.details")}</Text>
-          </HStack>
+          <Text fontSize="11px">{t("manage.media_tasks.details")}</Text>
         </Button>
       </HStack>
 
       <Show when={props.expanded}>
-        <VStack w="$full" alignItems="stretch" spacing="$3">
+        <VStack w="$full" alignItems="stretch" spacing="10px">
           <Box
             w="$full"
-            p="$3"
-            rounded="$md"
+            p="10px"
+            rounded="6px"
             borderWidth="1px"
-            borderColor="$neutral5"
-            bg={detailBg()}
+            borderColor={p().cardBorder}
+            bgColor={p().input}
             css={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-              gap: "$3",
+              gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+              gap: "10px",
             }}
           >
             <Detail
               label={t("manage.media_tasks.detail_id")}
               value={props.job.id}
               mono
+              palette={p()}
             />
             <Detail
               label={t("manage.media_tasks.detail_owner")}
               value={props.job.owner_id || "—"}
               mono
+              palette={p()}
             />
             <Detail
               label={t("manage.media_tasks.detail_mode")}
               value={t(`manage.media_tasks.mode_${props.job.mode}`)}
+              palette={p()}
             />
             <Detail
               label={t("manage.media_tasks.detail_created")}
               value={formatLocal(props.job.created_at) ?? "—"}
+              palette={p()}
             />
             <Detail
               label={t("manage.media_tasks.detail_started")}
               value={formatLocal(props.job.started_at) ?? "—"}
+              palette={p()}
             />
             <Detail
               label={t("manage.media_tasks.detail_finished")}
               value={formatLocal(props.job.finished_at) ?? "—"}
+              palette={p()}
             />
             <Detail
               label={t("manage.media_tasks.detail_updated")}
               value={formatLocal(props.job.updated_at) ?? "—"}
+              palette={p()}
             />
             <Detail
               label={t("manage.media_tasks.detail_source")}
               value={props.job.source_path || "—"}
               mono
+              palette={p()}
             />
             <Detail
               label={t("manage.media_tasks.detail_destination")}
               value={props.job.dst_dir || "—"}
               mono
+              palette={p()}
             />
             <Detail
               label={t("manage.media_tasks.detail_output")}
               value={destinationText()}
               mono
+              palette={p()}
             />
             <Show when={props.job.retry_of}>
               <Detail
                 label={t("manage.media_tasks.detail_retry_of")}
-                value={props.job.retry_of}
+                value={props.job.retry_of ?? "—"}
                 mono
+                palette={p()}
               />
             </Show>
             <Show when={errorText()}>
@@ -484,59 +539,69 @@ export default function MediaJobCard(props: MediaJobCardProps) {
                 label={t("manage.media_tasks.detail_error")}
                 value={errorText()}
                 danger
+                palette={p()}
               />
             </Show>
           </Box>
 
-          <VStack w="$full" alignItems="stretch" spacing="$1">
-            <Text fontSize="$sm" fontWeight="$semibold">
+          <VStack w="$full" alignItems="stretch" spacing="6px">
+            <Text
+              fontSize="11px"
+              fontWeight="600"
+              letterSpacing="0.05em"
+              textTransform="uppercase"
+              color={p().textSoft}
+            >
               {t("manage.media_tasks.outputs")}
             </Text>
             <Show
               when={outputs().length > 0}
               fallback={
-                <Text fontSize="$xs" color="$neutral11">
+                <Text fontSize="11px" color={p().muted}>
                   {t("manage.media_tasks.outputs_empty")}
                 </Text>
               }
             >
-              <VStack w="$full" alignItems="stretch" spacing="$1">
+              <VStack w="$full" alignItems="stretch" spacing="6px">
                 <For each={outputs()}>
                   {(output) => (
                     <HStack
                       w="$full"
-                      spacing="$2"
+                      spacing="6px"
                       flexWrap="wrap"
                       alignItems="center"
                       minW="0"
                     >
                       <Show when={output.kind}>
-                        <Badge colorScheme="neutral" variant="subtle">
-                          {output.kind}
-                        </Badge>
+                        <TaskPill
+                          label={output.kind ?? ""}
+                          tone="neutral"
+                          palette={p()}
+                        />
                       </Show>
                       <Text
                         flex="1"
                         minW="0"
-                        fontSize="$xs"
+                        fontSize="11px"
                         fontFamily="$mono"
+                        color={p().textSoft}
                         title={output.path}
                         css={{ wordBreak: "break-all" }}
                       >
                         {output.path || output.name || "—"}
                       </Text>
                       <Show when={output.codec}>
-                        <Text fontSize="$xs" color="$neutral11">
+                        <Text fontSize="11px" color={p().muted}>
                           {output.codec}
                         </Text>
                       </Show>
                       <Show when={output.language}>
-                        <Text fontSize="$xs" color="$neutral11">
+                        <Text fontSize="11px" color={p().muted}>
                           {output.language}
                         </Text>
                       </Show>
                       <Show when={output.size !== undefined}>
-                        <Text fontSize="$xs" color="$neutral11">
+                        <Text fontSize="11px" color={p().muted}>
                           {formatBytes(output.size)}
                         </Text>
                       </Show>
@@ -548,15 +613,21 @@ export default function MediaJobCard(props: MediaJobCardProps) {
           </VStack>
 
           <Show when={warnings().length > 0}>
-            <VStack w="$full" alignItems="stretch" spacing="$1">
-              <Text fontSize="$sm" fontWeight="$semibold">
+            <VStack w="$full" alignItems="stretch" spacing="4px">
+              <Text
+                fontSize="11px"
+                fontWeight="600"
+                letterSpacing="0.05em"
+                textTransform="uppercase"
+                color={p().textSoft}
+              >
                 {t("manage.media_tasks.warnings")}
               </Text>
               <For each={warnings()}>
                 {(warning) => (
                   <Text
-                    fontSize="$xs"
-                    color="$warning11"
+                    fontSize="11px"
+                    color={p().amberText}
                     css={{ wordBreak: "break-word" }}
                   >
                     {warningText(warning)}
@@ -567,26 +638,35 @@ export default function MediaJobCard(props: MediaJobCardProps) {
           </Show>
 
           <Show when={sourceOutcomes().length > 0}>
-            <VStack w="$full" alignItems="stretch" spacing="$1">
-              <Text fontSize="$sm" fontWeight="$semibold">
+            <VStack w="$full" alignItems="stretch" spacing="6px">
+              <Text
+                fontSize="11px"
+                fontWeight="600"
+                letterSpacing="0.05em"
+                textTransform="uppercase"
+                color={p().textSoft}
+              >
                 {t("manage.media_tasks.source_outcomes")}
               </Text>
               <For each={sourceOutcomes()}>
                 {(outcome) => (
-                  <HStack w="$full" spacing="$2" alignItems="center" minW="0">
+                  <HStack w="$full" spacing="6px" alignItems="center" minW="0">
                     <Text
                       flex="1"
                       minW="0"
-                      fontSize="$xs"
+                      fontSize="11px"
                       fontFamily="$mono"
+                      color={p().textSoft}
                       title={outcome.path}
                       css={{ wordBreak: "break-all" }}
                     >
                       {outcome.path}
                     </Text>
-                    <Badge colorScheme="neutral" variant="subtle">
-                      {outcome.outcome}
-                    </Badge>
+                    <TaskPill
+                      label={outcome.outcome}
+                      tone="neutral"
+                      palette={p()}
+                    />
                   </HStack>
                 )}
               </For>
@@ -598,7 +678,6 @@ export default function MediaJobCard(props: MediaJobCardProps) {
       <Modal opened={confirmOpen()} onClose={() => setConfirmOpen(false)}>
         <ModalOverlay />
         <ModalContent>
-          <ModalCloseButton aria-label={t("manage.media_tasks.cancel")} />
           <ModalHeader>
             {t("manage.media_tasks.cancel_confirm_title")}
           </ModalHeader>

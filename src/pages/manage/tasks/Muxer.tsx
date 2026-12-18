@@ -1,11 +1,9 @@
 import {
-  Badge,
   Box,
   Button,
   Checkbox,
   FormControl,
   FormLabel,
-  Heading,
   HStack,
   Input,
   Text,
@@ -52,6 +50,15 @@ import {
 import MediaTrackTimeline, {
   type MediaTimelineTrack,
 } from "./MediaTrackTimeline"
+import {
+  statusBorderColor,
+  TaskCard,
+  TaskPage,
+  TaskPill,
+  TaskSectionTitle,
+  useTaskPalette,
+} from "./taskUi"
+import type { BadgeTone } from "./taskUi"
 
 type TrackKind = "video" | "audio" | "subtitle"
 
@@ -273,6 +280,7 @@ const Muxer = () => {
   const t = useT()
   useManageTitle("manage.sidemenu.muxer")
   const { to } = useRouter()
+  const p = useTaskPalette()
 
   const [capabilities, setCapabilities] =
     createSignal<MediaCapabilities | null>(null)
@@ -1007,7 +1015,7 @@ const Muxer = () => {
       props.draft.probe ? matchingStreams(props.draft.probe, props.kind) : []
     return (
       <Show when={streams().length > 1}>
-        <FormControl w="16rem">
+        <FormControl w={{ "@initial": "$full", "@sm": "16rem" }}>
           <FormLabel for={`muxer-${props.draft.id}-stream`}>
             {t("manage.muxer.manual.stream_label")}
           </FormLabel>
@@ -1028,12 +1036,12 @@ const Muxer = () => {
   const DraftStatus = (props: { draft: AnyDraft }) => (
     <>
       <Show when={props.draft.loading}>
-        <Text fontSize="$sm" color="$neutral11">
+        <Text fontSize="12px" color="var(--eb-muted)">
           {t("manage.muxer.manual.probing")}
         </Text>
       </Show>
       <Show when={props.draft.error}>
-        <Text fontSize="$sm" color="$danger11" role="alert">
+        <Text fontSize="12px" color="var(--eb-rose-text)" role="alert">
           {props.draft.error}
         </Text>
       </Show>
@@ -1048,7 +1056,7 @@ const Muxer = () => {
     }) => void
   }) => (
     <HStack spacing="$3" flexWrap="wrap" alignItems="flex-end">
-      <FormControl w="9rem">
+      <FormControl w={{ "@initial": "$full", "@sm": "9rem" }}>
         <FormLabel for={`muxer-${props.draft.id}-trim-start`}>
           {t("manage.muxer.trim_start")}
         </FormLabel>
@@ -1058,7 +1066,7 @@ const Muxer = () => {
           onValue={(value) => props.onPatch({ trimStartSec: value })}
         />
       </FormControl>
-      <FormControl w="9rem">
+      <FormControl w={{ "@initial": "$full", "@sm": "9rem" }}>
         <FormLabel for={`muxer-${props.draft.id}-trim-end`}>
           {t("manage.muxer.trim_end")}
         </FormLabel>
@@ -1076,7 +1084,7 @@ const Muxer = () => {
     onPatch: (patch: { language?: string; title?: string }) => void
   }) => (
     <HStack spacing="$3" flexWrap="wrap" alignItems="flex-end">
-      <FormControl w="9rem">
+      <FormControl w={{ "@initial": "$full", "@sm": "9rem" }}>
         <FormLabel for={`muxer-${props.draft.id}-language`}>
           {t("manage.muxer.language")}
         </FormLabel>
@@ -1086,7 +1094,7 @@ const Muxer = () => {
           onInput={(e) => props.onPatch({ language: e.currentTarget.value })}
         />
       </FormControl>
-      <FormControl w="14rem">
+      <FormControl w={{ "@initial": "$full", "@sm": "14rem" }}>
         <FormLabel for={`muxer-${props.draft.id}-title`}>
           {t("manage.muxer.metadata_title")}
         </FormLabel>
@@ -1127,77 +1135,67 @@ const Muxer = () => {
     </HStack>
   )
 
-  const cardProps = {
-    w: "$full" as const,
-    spacing: "$3" as const,
-    alignItems: "start" as const,
-    p: "$3",
-    borderWidth: "1px",
-    borderColor: "$neutral4",
-    rounded: "$lg",
-  }
-
   return (
-    <VStack w="$full" alignItems="start" spacing="$4" maxW="1000px">
-      <Heading size="lg">{t("manage.muxer.title")}</Heading>
-      <Text fontSize="$sm" color="$neutral11">
-        {t("manage.muxer.desc")}
-      </Text>
-
+    <TaskPage>
       <Show when={capsLoadError()}>
-        <Box
+        <HStack
           w="$full"
-          p="$3"
-          rounded="$md"
-          bgColor="$danger3"
-          color="$danger11"
+          spacing="8px"
+          alignItems="flex-start"
+          px="12px"
+          py="8px"
+          rounded="8px"
+          borderWidth="1px"
+          borderColor={p().roseBorder}
+          bgColor={p().roseBg}
+          color={p().roseText}
         >
-          <Text fontSize="$sm" role="alert">
+          <Text fontSize="11px" color="inherit" role="alert">
             {t("manage.muxer.load_capabilities_failed", {
               message: capsLoadError() ?? "",
             })}
           </Text>
-        </Box>
+        </HStack>
       </Show>
 
       <Show when={!capsLoadError() && !capabilities()}>
-        <Box
-          w="$full"
-          p="$3"
-          rounded="$md"
-          bgColor="$neutral3"
-          color="$neutral11"
-        >
-          <Text fontSize="$sm">{t("manage.muxer.capabilities_loading")}</Text>
-        </Box>
+        <Text fontSize="12px" color={p().muted}>
+          {t("manage.muxer.capabilities_loading")}
+        </Text>
       </Show>
 
       <Show when={capabilities() && !capOk()}>
-        <Box
+        <HStack
           w="$full"
-          p="$3"
-          rounded="$md"
-          bgColor="$warning3"
-          color="$warning11"
+          spacing="8px"
+          alignItems="flex-start"
+          px="12px"
+          py="8px"
+          rounded="8px"
+          borderWidth="1px"
+          borderColor={p().amberBorder}
+          bgColor={p().amberBg}
+          color={p().amberText}
+          role="alert"
         >
           <Show
             when={capabilities()?.enabled === false}
             fallback={
-              <Text fontSize="$sm">
+              <Text fontSize="11px" color="inherit">
                 {t("manage.muxer.capabilities_unavailable", {
                   reason: capabilities()?.reason ?? "",
                 })}
               </Text>
             }
           >
-            <Text fontSize="$sm">
+            <Text fontSize="11px" color="inherit">
               {t("manage.muxer.capabilities_disabled")}
               <Show when={capabilities()?.reason}>
                 {` ${capabilities()?.reason}`}
               </Show>
             </Text>
           </Show>
-        </Box>
+        </HStack>
       </Show>
 
       <Show when={capOk()}>
@@ -1210,6 +1208,7 @@ const Muxer = () => {
           >
             <Button
               role="tab"
+              size="sm"
               aria-selected={tab() === "manual"}
               colorScheme={tab() === "manual" ? "accent" : "neutral"}
               variant={tab() === "manual" ? "solid" : "outline"}
@@ -1219,6 +1218,7 @@ const Muxer = () => {
             </Button>
             <Button
               role="tab"
+              size="sm"
               aria-selected={tab() === "batch"}
               colorScheme={tab() === "batch" ? "accent" : "neutral"}
               variant={tab() === "batch" ? "solid" : "outline"}
@@ -1229,10 +1229,10 @@ const Muxer = () => {
           </HStack>
 
           <Show when={tab() === "manual"}>
-            <VStack {...cardProps}>
+            <TaskCard>
               {/* Video */}
               <VStack w="$full" alignItems="start" spacing="$2">
-                <Heading size="lg">{t("manage.muxer.kind_video")}</Heading>
+                <TaskSectionTitle label={t("manage.muxer.kind_video")} />
                 <HStack spacing="$2" flexWrap="wrap">
                   <Button
                     size="sm"
@@ -1261,7 +1261,7 @@ const Muxer = () => {
                 <Show
                   when={videoDraft()}
                   fallback={
-                    <Text fontSize="$sm" color="$neutral11">
+                    <Text fontSize="12px" color="var(--eb-muted)">
                       {t("manage.muxer.manual.no_video")}
                     </Text>
                   }
@@ -1269,7 +1269,7 @@ const Muxer = () => {
                   {(draft) => (
                     <VStack w="$full" alignItems="start" spacing="$2">
                       <Text
-                        fontSize="$sm"
+                        fontSize="12px"
                         fontFamily="$mono"
                         css={{ wordBreak: "break-all" }}
                       >
@@ -1286,7 +1286,9 @@ const Muxer = () => {
                         flexWrap="wrap"
                         alignItems="flex-end"
                       >
-                        <FormControl w="11rem">
+                        <FormControl
+                          w={{ "@initial": "$full", "@sm": "11rem" }}
+                        >
                           <FormLabel for="muxer-video-mode">
                             {t("manage.muxer.video_mode")}
                           </FormLabel>
@@ -1311,7 +1313,9 @@ const Muxer = () => {
                           />
                         </FormControl>
                         <Show when={draft().mode === "reencode"}>
-                          <FormControl w="11rem">
+                          <FormControl
+                            w={{ "@initial": "$full", "@sm": "11rem" }}
+                          >
                             <FormLabel for="muxer-video-quality">
                               {t("manage.muxer.video_quality")}
                             </FormLabel>
@@ -1356,7 +1360,7 @@ const Muxer = () => {
 
               {/* Audio */}
               <VStack w="$full" alignItems="start" spacing="$2">
-                <Heading size="lg">{t("manage.muxer.kind_audio")}</Heading>
+                <TaskSectionTitle label={t("manage.muxer.kind_audio")} />
                 <Button
                   size="sm"
                   colorScheme="accent"
@@ -1367,7 +1371,7 @@ const Muxer = () => {
                 <Show
                   when={audios().length > 0}
                   fallback={
-                    <Text fontSize="$sm" color="$neutral11">
+                    <Text fontSize="12px" color="var(--eb-muted)">
                       {t("manage.muxer.manual.no_audio")}
                     </Text>
                   }
@@ -1377,10 +1381,11 @@ const Muxer = () => {
                       {(draft, index) => (
                         <Box
                           w="$full"
-                          p="$3"
+                          p="10px"
                           borderWidth="1px"
-                          borderColor="$neutral4"
-                          rounded="$lg"
+                          borderColor="var(--eb-card-border)"
+                          rounded="8px"
+                          bgColor="var(--eb-panel)"
                         >
                           <VStack w="$full" alignItems="start" spacing="$2">
                             <HStack
@@ -1392,7 +1397,7 @@ const Muxer = () => {
                               <Text
                                 flex="1"
                                 minW="0"
-                                fontSize="$sm"
+                                fontSize="12px"
                                 fontFamily="$mono"
                                 css={{ wordBreak: "break-all" }}
                               >
@@ -1427,7 +1432,9 @@ const Muxer = () => {
                               flexWrap="wrap"
                               alignItems="flex-end"
                             >
-                              <FormControl w="11rem">
+                              <FormControl
+                                w={{ "@initial": "$full", "@sm": "11rem" }}
+                              >
                                 <FormLabel for={`muxer-${draft.id}-mode`}>
                                   {t("manage.muxer.audio_mode")}
                                 </FormLabel>
@@ -1452,7 +1459,9 @@ const Muxer = () => {
                                 />
                               </FormControl>
                               <Show when={draft.mode === "reencode"}>
-                                <FormControl w="10rem">
+                                <FormControl
+                                  w={{ "@initial": "$full", "@sm": "10rem" }}
+                                >
                                   <FormLabel for={`muxer-${draft.id}-codec`}>
                                     {t("manage.muxer.audio_codec")}
                                   </FormLabel>
@@ -1473,7 +1482,9 @@ const Muxer = () => {
                                     ]}
                                   />
                                 </FormControl>
-                                <FormControl w="10rem">
+                                <FormControl
+                                  w={{ "@initial": "$full", "@sm": "10rem" }}
+                                >
                                   <FormLabel for={`muxer-${draft.id}-bitrate`}>
                                     {t("manage.muxer.audio_bitrate")}
                                   </FormLabel>
@@ -1513,7 +1524,7 @@ const Muxer = () => {
                             >
                               {t("manage.muxer.is_default")}
                             </Checkbox>
-                            <Text fontSize="$xs" color="$neutral10">
+                            <Text fontSize="11px" color="var(--eb-subtle)">
                               {index() + 1}
                             </Text>
                           </VStack>
@@ -1526,7 +1537,7 @@ const Muxer = () => {
 
               {/* Subtitles */}
               <VStack w="$full" alignItems="start" spacing="$2">
-                <Heading size="lg">{t("manage.muxer.kind_subtitle")}</Heading>
+                <TaskSectionTitle label={t("manage.muxer.kind_subtitle")} />
                 <Button
                   size="sm"
                   colorScheme="accent"
@@ -1537,7 +1548,7 @@ const Muxer = () => {
                 <Show
                   when={subtitles().length > 0}
                   fallback={
-                    <Text fontSize="$sm" color="$neutral11">
+                    <Text fontSize="12px" color="var(--eb-muted)">
                       {t("manage.muxer.manual.no_subtitle")}
                     </Text>
                   }
@@ -1547,10 +1558,11 @@ const Muxer = () => {
                       {(draft, index) => (
                         <Box
                           w="$full"
-                          p="$3"
+                          p="10px"
                           borderWidth="1px"
-                          borderColor="$neutral4"
-                          rounded="$lg"
+                          borderColor="var(--eb-card-border)"
+                          rounded="8px"
+                          bgColor="var(--eb-panel)"
                         >
                           <VStack w="$full" alignItems="start" spacing="$2">
                             <HStack
@@ -1562,7 +1574,7 @@ const Muxer = () => {
                               <Text
                                 flex="1"
                                 minW="0"
-                                fontSize="$sm"
+                                fontSize="12px"
                                 fontFamily="$mono"
                                 css={{ wordBreak: "break-all" }}
                               >
@@ -1598,7 +1610,9 @@ const Muxer = () => {
                                 patchSubtitle(draft.id, patch)
                               }
                             />
-                            <FormControl w="10rem">
+                            <FormControl
+                              w={{ "@initial": "$full", "@sm": "10rem" }}
+                            >
                               <FormLabel for={`muxer-${draft.id}-delay`}>
                                 {t("manage.muxer.delay_ms")}
                               </FormLabel>
@@ -1641,7 +1655,7 @@ const Muxer = () => {
                                 {t("manage.muxer.is_forced")}
                               </Checkbox>
                             </HStack>
-                            <Text fontSize="$xs" color="$neutral10">
+                            <Text fontSize="11px" color="var(--eb-subtle)">
                               {index() + 1}
                             </Text>
                           </VStack>
@@ -1654,9 +1668,9 @@ const Muxer = () => {
 
               {/* Common trim */}
               <VStack w="$full" alignItems="start" spacing="$2">
-                <Heading size="lg">{t("manage.muxer.common_trim")}</Heading>
+                <TaskSectionTitle label={t("manage.muxer.common_trim")} />
                 <HStack spacing="$3" flexWrap="wrap" alignItems="flex-end">
-                  <FormControl w="10rem">
+                  <FormControl w={{ "@initial": "$full", "@sm": "10rem" }}>
                     <FormLabel for="muxer-common-trim-start">
                       {t("manage.muxer.common_trim_start")}
                     </FormLabel>
@@ -1669,7 +1683,7 @@ const Muxer = () => {
                       onInput={(e) => setCommonTrimStart(e.currentTarget.value)}
                     />
                   </FormControl>
-                  <FormControl w="10rem">
+                  <FormControl w={{ "@initial": "$full", "@sm": "10rem" }}>
                     <FormLabel for="muxer-common-trim-end">
                       {t("manage.muxer.common_trim_end")}
                     </FormLabel>
@@ -1703,7 +1717,7 @@ const Muxer = () => {
               {/* Timeline */}
               <Show when={timelineTracks().length > 0}>
                 <VStack w="$full" alignItems="start" spacing="$2">
-                  <Heading size="lg">{t("manage.muxer.timeline")}</Heading>
+                  <TaskSectionTitle label={t("manage.muxer.timeline")} />
                   <MediaTrackTimeline
                     tracks={timelineTracks()}
                     totalDurationSec={timelineTotal() || undefined}
@@ -1713,8 +1727,8 @@ const Muxer = () => {
 
               {/* Output */}
               <VStack w="$full" alignItems="start" spacing="$3">
-                <Heading size="lg">{t("manage.muxer.destination")}</Heading>
-                <FormControl w="14rem">
+                <TaskSectionTitle label={t("manage.muxer.destination")} />
+                <FormControl w={{ "@initial": "$full", "@sm": "14rem" }}>
                   <FormLabel for="muxer-container">
                     {t("manage.muxer.container")}
                   </FormLabel>
@@ -1730,7 +1744,7 @@ const Muxer = () => {
                   />
                 </FormControl>
                 <VStack w="$full" alignItems="start" spacing="$1">
-                  <Text fontWeight="bold" fontSize="$sm">
+                  <Text fontWeight="600" fontSize="12px">
                     {t("manage.muxer.destination")}
                   </Text>
                   <FolderPicker
@@ -1740,7 +1754,7 @@ const Muxer = () => {
                     placeholder={t("global.choose_or_input_path")}
                   />
                   <Show when={!dstDir().trim()}>
-                    <Text fontSize="$xs" color="$warning11">
+                    <Text fontSize="11px" color="var(--eb-amber-text)">
                       {t("manage.muxer.destination_required")}
                     </Text>
                   </Show>
@@ -1759,7 +1773,7 @@ const Muxer = () => {
                     }}
                   />
                   <Show when={suggestedDstName()}>
-                    <Text fontSize="$xs" color="$neutral11">
+                    <Text fontSize="11px" color="var(--eb-muted)">
                       {t("manage.muxer.dst_name_suggestion", {
                         name: suggestedDstName(),
                       })}
@@ -1784,16 +1798,22 @@ const Muxer = () => {
 
               {/* Validation preview */}
               <VStack w="$full" alignItems="start" spacing="$2">
-                <Heading size="lg">
-                  {t("manage.muxer.validation_title")}
-                </Heading>
+                <TaskSectionTitle label={t("manage.muxer.validation_title")} />
                 <Show when={validating()}>
-                  <Text fontSize="$sm" color="$neutral11" aria-live="polite">
+                  <Text
+                    fontSize="12px"
+                    color="var(--eb-muted)"
+                    aria-live="polite"
+                  >
                     {t("manage.muxer.validating")}
                   </Text>
                 </Show>
                 <Show when={validationError()}>
-                  <Text fontSize="$sm" color="$danger11" role="alert">
+                  <Text
+                    fontSize="12px"
+                    color="var(--eb-rose-text)"
+                    role="alert"
+                  >
                     {validationError()}
                   </Text>
                 </Show>
@@ -1804,31 +1824,41 @@ const Muxer = () => {
                         <Show
                           when={result().valid}
                           fallback={
-                            <Badge colorScheme="danger">
-                              {t("manage.muxer.validation_invalid")}
-                            </Badge>
+                            <TaskPill
+                              label={t("manage.muxer.validation_invalid")}
+                              tone="rose"
+                              palette={p()}
+                              dot
+                            />
                           }
                         >
-                          <Badge colorScheme="success">
-                            {t("manage.muxer.validation_valid")}
-                          </Badge>
+                          <TaskPill
+                            label={t("manage.muxer.validation_valid")}
+                            tone="emerald"
+                            palette={p()}
+                            dot
+                          />
                         </Show>
                         <Show when={result().generated_video_track}>
-                          <Badge colorScheme="warning">
-                            {t("manage.muxer.generated_video")}
-                          </Badge>
+                          <TaskPill
+                            label={t("manage.muxer.generated_video")}
+                            tone="amber"
+                            palette={p()}
+                          />
                         </Show>
                         <Show when={result().output?.conflict}>
-                          <Badge colorScheme="warning">
-                            {t("manage.muxer.output_conflict")}
-                          </Badge>
+                          <TaskPill
+                            label={t("manage.muxer.output_conflict")}
+                            tone="amber"
+                            palette={p()}
+                          />
                         </Show>
                       </HStack>
                       <Show when={result().output}>
                         {(output) => (
                           <VStack alignItems="start" spacing="$1">
                             <Text
-                              fontSize="$sm"
+                              fontSize="12px"
                               fontFamily="$mono"
                               css={{ wordBreak: "break-all" }}
                             >
@@ -1839,8 +1869,8 @@ const Muxer = () => {
                             <For each={output().streams}>
                               {(stream) => (
                                 <Text
-                                  fontSize="$xs"
-                                  color="$neutral11"
+                                  fontSize="11px"
+                                  color="var(--eb-muted)"
                                   fontFamily="$mono"
                                   css={{ wordBreak: "break-all" }}
                                 >
@@ -1861,7 +1891,11 @@ const Muxer = () => {
                       </Show>
                       <For each={result().errors}>
                         {(issue) => (
-                          <Text fontSize="$sm" color="$danger11" role="alert">
+                          <Text
+                            fontSize="12px"
+                            color="var(--eb-rose-text)"
+                            role="alert"
+                          >
                             {[issue.field, issue.code, issue.message]
                               .filter(Boolean)
                               .join(": ")}
@@ -1870,7 +1904,7 @@ const Muxer = () => {
                       </For>
                       <For each={result().warnings}>
                         {(warning) => (
-                          <Text fontSize="$sm" color="$warning11">
+                          <Text fontSize="12px" color="var(--eb-amber-text)">
                             {[warning.code, warning.message]
                               .filter(Boolean)
                               .join(": ")}
@@ -1884,11 +1918,12 @@ const Muxer = () => {
 
               {/* Submit */}
               <Show when={submitError()}>
-                <Text fontSize="$sm" color="$danger11" role="alert">
+                <Text fontSize="12px" color="var(--eb-rose-text)" role="alert">
                   {submitError()}
                 </Text>
               </Show>
               <Button
+                size="sm"
                 colorScheme="accent"
                 loading={submitting()}
                 disabled={!canSubmitManual()}
@@ -1902,20 +1937,23 @@ const Muxer = () => {
                 {(submitted) => (
                   <VStack w="$full" alignItems="start" spacing="$2">
                     <HStack spacing="$2" flexWrap="wrap" alignItems="center">
-                      <Text fontSize="$sm" fontWeight="bold">
+                      <Text fontSize="12px" fontWeight="600">
                         {t("manage.muxer.submitted_job", {
                           jobId: submitted().job.id,
                         })}
                       </Text>
                       <Show when={submitted().deduplicated}>
-                        <Badge colorScheme="info">
-                          {t("manage.muxer.submitted_deduplicated")}
-                        </Badge>
+                        <TaskPill
+                          label={t("manage.muxer.submitted_deduplicated")}
+                          tone="sky"
+                          palette={p()}
+                        />
                       </Show>
                     </HStack>
                     <Button
                       size="sm"
                       colorScheme="accent"
+                      variant="outline"
                       onClick={() => to("/@manage/tasks/muxer-tasks")}
                     >
                       {t("manage.muxer.view_muxer_tasks")}
@@ -1923,13 +1961,13 @@ const Muxer = () => {
                   </VStack>
                 )}
               </Show>
-            </VStack>
+            </TaskCard>
           </Show>
 
           <Show when={tab() === "batch"}>
-            <VStack {...cardProps}>
+            <TaskCard>
               <VStack w="$full" alignItems="start" spacing="$2">
-                <Text fontWeight="bold">
+                <Text fontWeight="600">
                   {t("manage.muxer.batch.source_folder")}
                 </Text>
                 <FolderPicker
@@ -1942,7 +1980,9 @@ const Muxer = () => {
 
               <HStack spacing="$2" flexWrap="wrap" alignItems="center">
                 <Button
+                  size="sm"
                   colorScheme="accent"
+
                   loading={scanning()}
                   disabled={scanning() || !batchSrcDir().trim()}
                   onClick={() => void scanBatch()}
@@ -1954,27 +1994,29 @@ const Muxer = () => {
                 <Show when={scanResp()}>
                   {(scan) => (
                     <HStack spacing="$2" flexWrap="wrap">
-                      <Text fontSize="$sm" color="$neutral11">
+                      <Text fontSize="12px" color="var(--eb-muted)">
                         {t("manage.muxer.batch.scanned_files", {
                           count: scan().scanned_files,
                         })}
                       </Text>
-                      <Text fontSize="$sm" color="$neutral11">
+                      <Text fontSize="12px" color="var(--eb-muted)">
                         {t("manage.muxer.batch.ignored_count", {
                           count: scan().ignored_count,
                         })}
                       </Text>
                       <Show when={scan().truncated}>
-                        <Badge colorScheme="warning">
-                          {t("manage.muxer.batch.truncated")}
-                        </Badge>
+                        <TaskPill
+                          label={t("manage.muxer.batch.truncated")}
+                          tone="amber"
+                          palette={p()}
+                        />
                       </Show>
                     </HStack>
                   )}
                 </Show>
               </HStack>
               <Show when={scanError()}>
-                <Text fontSize="$sm" color="$danger11" role="alert">
+                <Text fontSize="12px" color="var(--eb-rose-text)" role="alert">
                   {scanError()}
                 </Text>
               </Show>
@@ -1984,10 +2026,10 @@ const Muxer = () => {
                   w="$full"
                   p="$3"
                   rounded="$md"
-                  bgColor="$danger3"
-                  color="$danger11"
+                  bgColor="var(--eb-rose-bg)"
+                  color="var(--eb-rose-text)"
                 >
-                  <Text fontSize="$sm" fontWeight="bold" role="alert">
+                  <Text fontSize="12px" fontWeight="600" role="alert">
                     {t("manage.muxer.batch.same_dir_error")}
                   </Text>
                 </Box>
@@ -1997,10 +2039,10 @@ const Muxer = () => {
                 {(scan) => (
                   <VStack w="$full" alignItems="start" spacing="$3">
                     <HStack spacing="$2" flexWrap="wrap" alignItems="center">
-                      <Heading size="lg">
-                        {t("manage.muxer.batch.groups")}
-                      </Heading>
-                      <Text fontSize="$sm" color="$neutral11">
+                      <TaskSectionTitle
+                        label={t("manage.muxer.batch.groups")}
+                      />
+                      <Text fontSize="12px" color="var(--eb-muted)">
                         {t("manage.muxer.batch.selected_count", {
                           count: selectedBases().length,
                         })}
@@ -2035,7 +2077,7 @@ const Muxer = () => {
                         maxBatchGroups()
                       }
                     >
-                      <Text fontSize="$xs" color="$warning11">
+                      <Text fontSize="11px" color="var(--eb-amber-text)">
                         {t("manage.muxer.batch.selection_capped", {
                           max: maxBatchGroups(),
                           total: scan().groups.filter((group) => !group.blocked)
@@ -2046,7 +2088,7 @@ const Muxer = () => {
                     <Show
                       when={scan().groups.length > 0}
                       fallback={
-                        <Text color="$neutral11">
+                        <Text color="var(--eb-muted)">
                           {t("manage.muxer.batch.no_groups")}
                         </Text>
                       }
@@ -2061,10 +2103,11 @@ const Muxer = () => {
                             return (
                               <Box
                                 w="$full"
-                                p="$3"
+                                p="10px"
                                 borderWidth="1px"
-                                borderColor="$neutral4"
-                                rounded="$lg"
+                                borderColor="var(--eb-card-border)"
+                                rounded="8px"
+                                bgColor="var(--eb-panel)"
                               >
                                 <VStack
                                   w="$full"
@@ -2103,12 +2146,12 @@ const Muxer = () => {
                                       alignItems="start"
                                       spacing="0"
                                     >
-                                      <Text fontSize="$sm" fontWeight="bold">
+                                      <Text fontSize="12px" fontWeight="600">
                                         {baseDisplayName(group.video.path)}
                                       </Text>
                                       <Text
-                                        fontSize="$xs"
-                                        color="$neutral11"
+                                        fontSize="11px"
+                                        color="var(--eb-muted)"
                                         fontFamily="$mono"
                                         css={{ wordBreak: "break-all" }}
                                       >
@@ -2117,31 +2160,38 @@ const Muxer = () => {
                                       </Text>
                                     </VStack>
                                     <Show when={group.blocked}>
-                                      <Badge colorScheme="danger">
-                                        {t("manage.muxer.batch.blocked")}
-                                      </Badge>
+                                      <TaskPill
+                                        label={t("manage.muxer.batch.blocked")}
+                                        tone="rose"
+                                        palette={p()}
+                                      />
                                     </Show>
                                   </HStack>
                                   <Show when={group.sidecars.length > 0}>
                                     <HStack spacing="$1" flexWrap="wrap">
                                       <For each={group.sidecars}>
                                         {(sidecar) => (
-                                          <Badge colorScheme="info">
-                                            {[
+                                          <TaskPill
+                                            label={[
                                               sidecar.kind,
                                               sidecar.language,
                                               sidecar.name,
                                             ]
                                               .filter(Boolean)
                                               .join(" · ")}
-                                          </Badge>
+                                            tone="sky"
+                                            palette={p()}
+                                          />
                                         )}
                                       </For>
                                     </HStack>
                                   </Show>
                                   <For each={group.warnings}>
                                     {(warning) => (
-                                      <Text fontSize="$xs" color="$warning11">
+                                      <Text
+                                        fontSize="11px"
+                                        color="var(--eb-amber-text)"
+                                      >
                                         {[warning.code, warning.message]
                                           .filter(Boolean)
                                           .join(": ")}
@@ -2150,7 +2200,10 @@ const Muxer = () => {
                                   </For>
                                   <For each={group.block_reasons}>
                                     {(reason) => (
-                                      <Text fontSize="$xs" color="$danger11">
+                                      <Text
+                                        fontSize="11px"
+                                        color="var(--eb-rose-text)"
+                                      >
                                         {reason}
                                       </Text>
                                     )}
@@ -2162,29 +2215,39 @@ const Muxer = () => {
                                           <Show
                                             when={result().valid}
                                             fallback={
-                                              <Badge colorScheme="danger">
-                                                {t(
+                                              <TaskPill
+                                                label={t(
                                                   "manage.muxer.batch.invalid",
                                                 )}
-                                              </Badge>
+                                                tone="rose"
+                                                palette={p()}
+                                                dot
+                                              />
                                             }
                                           >
-                                            <Badge colorScheme="success">
-                                              {t("manage.muxer.batch.valid")}
-                                            </Badge>
+                                            <TaskPill
+                                              label={t(
+                                                "manage.muxer.batch.valid",
+                                              )}
+                                              tone="emerald"
+                                              palette={p()}
+                                              dot
+                                            />
                                           </Show>
                                           <Show
                                             when={result().output?.conflict}
                                           >
-                                            <Badge colorScheme="warning">
-                                              {t(
+                                            <TaskPill
+                                              label={t(
                                                 "manage.muxer.batch.output_conflict",
                                               )}
-                                            </Badge>
+                                              tone="amber"
+                                              palette={p()}
+                                            />
                                           </Show>
                                           <Text
-                                            fontSize="$xs"
-                                            color="$neutral11"
+                                            fontSize="11px"
+                                            color="var(--eb-muted)"
                                           >
                                             {t(
                                               "manage.muxer.batch.sidecar_count",
@@ -2197,8 +2260,8 @@ const Muxer = () => {
                                         <Show when={result().output}>
                                           {(output) => (
                                             <Text
-                                              fontSize="$xs"
-                                              color="$neutral11"
+                                              fontSize="11px"
+                                              color="var(--eb-muted)"
                                               fontFamily="$mono"
                                               css={{
                                                 wordBreak: "break-all",
@@ -2210,8 +2273,8 @@ const Muxer = () => {
                                         </Show>
                                         <Show when={result().error}>
                                           <Text
-                                            fontSize="$xs"
-                                            color="$danger11"
+                                            fontSize="11px"
+                                            color="var(--eb-rose-text)"
                                           >
                                             {[
                                               result().error_code,
@@ -2224,8 +2287,8 @@ const Muxer = () => {
                                         <For each={result().warnings}>
                                           {(warning) => (
                                             <Text
-                                              fontSize="$xs"
-                                              color="$warning11"
+                                              fontSize="11px"
+                                              color="var(--eb-amber-text)"
                                             >
                                               {[warning.code, warning.message]
                                                 .filter(Boolean)
@@ -2246,20 +2309,20 @@ const Muxer = () => {
 
                     <Show when={scan().unmatched.length > 0}>
                       <VStack w="$full" alignItems="start" spacing="$1">
-                        <Heading size="lg">
-                          {t("manage.muxer.batch.unmatched")}
-                        </Heading>
+                        <TaskSectionTitle
+                          label={t("manage.muxer.batch.unmatched")}
+                        />
                         <For each={scan().unmatched}>
                           {(item) => (
                             <VStack alignItems="start" spacing="0">
                               <Text
-                                fontSize="$sm"
+                                fontSize="12px"
                                 fontFamily="$mono"
                                 css={{ wordBreak: "break-all" }}
                               >
                                 {item.path}
                               </Text>
-                              <Text fontSize="$xs" color="$danger11">
+                              <Text fontSize="11px" color="var(--eb-rose-text)">
                                 {[item.reason, item.message]
                                   .filter(Boolean)
                                   .join(": ")}
@@ -2274,7 +2337,7 @@ const Muxer = () => {
               </Show>
 
               <VStack w="$full" alignItems="start" spacing="$2">
-                <Text fontWeight="bold">
+                <Text fontWeight="600">
                   {t("manage.muxer.batch.destination_folder")}
                 </Text>
                 <FolderPicker
@@ -2284,7 +2347,7 @@ const Muxer = () => {
                   placeholder={t("global.choose_or_input_path")}
                 />
                 <Show when={!batchDstDir().trim()}>
-                  <Text fontSize="$xs" color="$warning11">
+                  <Text fontSize="11px" color="var(--eb-amber-text)">
                     {t("manage.muxer.destination_required")}
                   </Text>
                 </Show>
@@ -2308,20 +2371,22 @@ const Muxer = () => {
               </HStack>
 
               <Show when={batchValidationError()}>
-                <Text fontSize="$sm" color="$danger11" role="alert">
+                <Text fontSize="12px" color="var(--eb-rose-text)" role="alert">
                   {batchValidationError()}
                 </Text>
               </Show>
               <Show when={batchSubmitError()}>
-                <Text fontSize="$sm" color="$danger11" role="alert">
+                <Text fontSize="12px" color="var(--eb-rose-text)" role="alert">
                   {batchSubmitError()}
                 </Text>
               </Show>
 
               <HStack spacing="$2" flexWrap="wrap" alignItems="center">
                 <Button
+                  size="sm"
                   colorScheme="neutral"
                   variant="outline"
+
                   loading={validatingBatch()}
                   disabled={!canValidateBatch()}
                   onClick={() => void validateBatch()}
@@ -2331,7 +2396,9 @@ const Muxer = () => {
                     : t("manage.muxer.batch.validate")}
                 </Button>
                 <Button
+                  size="sm"
                   colorScheme="accent"
+
                   loading={submittingBatch()}
                   disabled={!canSubmitBatch()}
                   onClick={() => void submitBatch()}
@@ -2345,7 +2412,7 @@ const Muxer = () => {
               <Show when={batchResult()}>
                 {(result) => (
                   <VStack w="$full" alignItems="start" spacing="$2">
-                    <Text fontSize="$sm" fontWeight="bold">
+                    <Text fontSize="12px" fontWeight="600">
                       {t("manage.muxer.batch.submit_success_summary", {
                         queued: result().summary.queued,
                         deduplicated: result().summary.deduplicated,
@@ -2355,6 +2422,7 @@ const Muxer = () => {
                     <Button
                       size="sm"
                       colorScheme="accent"
+                      variant="outline"
                       onClick={() => to("/@manage/tasks/muxer-tasks")}
                     >
                       {t("manage.muxer.view_muxer_tasks")}
@@ -2378,7 +2446,7 @@ const Muxer = () => {
                   />
                 )}
               </Show>
-            </VStack>
+            </TaskCard>
           </Show>
         </VStack>
       </Show>
@@ -2403,7 +2471,7 @@ const Muxer = () => {
         role="subtitle"
         multiple
       />
-    </VStack>
+    </TaskPage>
   )
 }
 
@@ -2412,37 +2480,61 @@ const BatchResultsTable = (props: {
   badgeLabel: (status: string) => string
   badgeColor: (status: string) => "success" | "info" | "danger" | "neutral"
   jobLabel: string
-}) => (
-  <VStack w="$full" alignItems="stretch" spacing="$1">
-    <For each={props.results}>
-      {(result) => (
-        <HStack spacing="$2" alignItems="center" flexWrap="wrap">
-          <Badge colorScheme={props.badgeColor(result.status)}>
-            {props.badgeLabel(result.status)}
-          </Badge>
-          <Text
-            flex="1"
-            minW="12rem"
-            fontSize="$sm"
-            fontFamily="$mono"
-            css={{ wordBreak: "break-all" }}
+}) => {
+  const p = useTaskPalette()
+  const tone = (status: string): BadgeTone => {
+    switch (props.badgeColor(status)) {
+      case "success":
+        return "emerald"
+      case "info":
+        return "sky"
+      case "danger":
+        return "rose"
+      default:
+        return "neutral"
+    }
+  }
+  return (
+    <VStack w="$full" alignItems="stretch" spacing="6px">
+      <For each={props.results}>
+        {(result) => (
+          <HStack
+            w="$full"
+            spacing="6px"
+            alignItems="center"
+            flexWrap="wrap"
+            p="8px"
+            rounded="6px"
+            borderWidth="1px"
+            borderColor={statusBorderColor(tone(result.status), p())}
+            bgColor={p().panel}
+            title={props.badgeLabel(result.status)}
           >
-            {result.base}
-          </Text>
-          <Show when={result.job_id}>
-            <Text fontSize="$xs" color="$neutral11">
-              {props.jobLabel}: {result.job_id}
+            <Text
+              flex="1"
+              minW="10rem"
+              fontSize="12px"
+              fontFamily="$mono"
+              color={p().textSoft}
+              css={{ wordBreak: "break-all" }}
+            >
+              {result.base}
             </Text>
-          </Show>
-          <Show when={result.error}>
-            <Text fontSize="$xs" color="$danger11">
-              {[result.error_code, result.error].filter(Boolean).join(": ")}
-            </Text>
-          </Show>
-        </HStack>
-      )}
-    </For>
-  </VStack>
-)
+            <Show when={result.job_id}>
+              <Text fontSize="11px" color={p().muted}>
+                {props.jobLabel}: {result.job_id}
+              </Text>
+            </Show>
+            <Show when={result.error}>
+              <Text fontSize="11px" color={p().roseText}>
+                {[result.error_code, result.error].filter(Boolean).join(": ")}
+              </Text>
+            </Show>
+          </HStack>
+        )}
+      </For>
+    </VStack>
+  )
+}
 
 export default Muxer

@@ -1,26 +1,13 @@
-import {
-  Badge,
-  Button,
-  Center,
-  Checkbox,
-  Divider,
-  Flex,
-  Grid,
-  GridItem,
-  Heading,
-  HStack,
-  Progress,
-  ProgressIndicator,
-  Spacer,
-  Text,
-  VStack,
-} from "@hope-ui/solid"
+import { Box, Button, Checkbox, HStack, Text, VStack } from "@hope-ui/solid"
 import { createSignal, For, Show } from "solid-js"
+import type { JSX } from "solid-js"
 import { useT, useFetch } from "~/hooks"
 import { PEmptyResp } from "~/types"
 import { handleResp, notify, r } from "~/utils"
 import { TaskAttribute, TaskLocalSetter, TasksProps } from "./Tasks"
 import { me } from "~/store"
+import { statusBorderColor, TaskPill } from "./taskUi"
+import type { BadgeTone, Palette } from "./taskUi"
 
 enum TaskStateEnum {
   Pending,
@@ -35,68 +22,71 @@ enum TaskStateEnum {
   BeforeRetry,
 }
 
-const StateMap: Record<
-  string,
-  | "primary"
-  | "accent"
-  | "neutral"
-  | "success"
-  | "info"
-  | "warning"
-  | "danger"
-  | undefined
-> = {
-  [TaskStateEnum.Failed]: "danger",
-  [TaskStateEnum.Succeeded]: "success",
-  [TaskStateEnum.Canceled]: "neutral",
+const taskTone = (state: number): BadgeTone => {
+  switch (state) {
+    case TaskStateEnum.Running:
+      return "indigo"
+    case TaskStateEnum.Succeeded:
+      return "emerald"
+    case TaskStateEnum.Canceled:
+      return "neutral"
+    case TaskStateEnum.Errored:
+    case TaskStateEnum.Failing:
+    case TaskStateEnum.Failed:
+      return "rose"
+    case TaskStateEnum.Pending:
+    case TaskStateEnum.Canceling:
+    case TaskStateEnum.WaitingRetry:
+    case TaskStateEnum.BeforeRetry:
+      return "amber"
+    default:
+      return "neutral"
+  }
 }
 
-const Creator = (props: { name: string; role: number }) => {
-  if (props.role < 0) return null
-  const roleColors = ["info", "neutral", "accent"]
-  return (
-    <Badge
-      colorScheme={roleColors[props.role] as any}
+const creatorTone = (role: number): BadgeTone => {
+  switch (role) {
+    case 2:
+      return "indigo"
+    case 0:
+      return "sky"
+    default:
+      return "neutral"
+  }
+}
+
+const TaskDetail = (props: {
+  label: string
+  value: JSX.Element
+  palette: Palette
+  danger?: boolean
+}) => (
+  <VStack alignItems="flex-start" spacing="0" minW="0">
+    <Text
+      fontSize="10px"
+      fontWeight="500"
+      color={props.palette.subtle}
+      letterSpacing="0.04em"
+      textTransform="uppercase"
+    >
+      {props.label}
+    </Text>
+    <Box
+      fontSize="11px"
+      color={props.danger ? props.palette.roseText : props.palette.textSoft}
       css={{
-        overflow: "hidden",
-        whiteSpace: "nowrap",
-        textOverflow: "ellipsis",
+        wordBreak: "break-all",
+        "& a": {
+          color: props.palette.skyText,
+          textDecoration: "underline",
+        },
+        "& p": { margin: 0 },
       }}
     >
-      {props.name}
-    </Badge>
-  )
-}
-
-export const TaskState = (props: { state: number }) => {
-  const t = useT()
-  return (
-    <Badge colorScheme={StateMap[props.state] ?? "info"}>
-      {t(`tasks.state.${props.state}`)}
-    </Badge>
-  )
-}
-
-export type TaskOrderBy = "name" | "creator" | "state" | "progress"
-
-export interface TaskCol {
-  name: TaskOrderBy | "speed" | "operation"
-  textAlign: "left" | "right" | "center"
-  w: any
-}
-
-export const cols: TaskCol[] = [
-  {
-    name: "name",
-    textAlign: "left",
-    w: me().role === 2 ? "calc(100% - 660px)" : "calc(100% - 560px)",
-  },
-  { name: "creator", textAlign: "center", w: me().role === 2 ? "100px" : "0" },
-  { name: "state", textAlign: "center", w: "100px" },
-  { name: "progress", textAlign: "left", w: "140px" },
-  { name: "speed", textAlign: "center", w: "100px" },
-  { name: "operation", textAlign: "right", w: "220px" },
-]
+      {props.value}
+    </Box>
+  </VStack>
+)
 
 export interface TaskLocal {
   selected: boolean
@@ -114,8 +104,11 @@ const getTimeStr = (millisecond: number) => {
   return `${toTimeNumber(hour)}:${toTimeNumber(min)}:${toTimeNumber(sec)}`
 }
 
-export const Task = (props: TaskAttribute & TasksProps & TaskLocalSetter) => {
+export const Task = (
+  props: TaskAttribute & TasksProps & TaskLocalSetter & { palette: Palette },
+) => {
   const t = useT()
+  const p = () => props.palette
   const operateName = props.done === "undone" ? "cancel" : "delete"
   const canRetry =
     props.done === "done" &&
@@ -172,176 +165,223 @@ export const Task = (props: TaskAttribute & TasksProps & TaskLocalSetter) => {
   }
   return (
     <Show when={!deleted()}>
-      <HStack w="$full" p="$2">
-        <HStack w={cols[0].w} spacing="$1">
-          <Checkbox
-            // colorScheme="neutral"
-            on:click={(e: MouseEvent) => {
-              e.stopPropagation()
-            }}
-            checked={props.local.selected}
-            onChange={(e: any) => {
-              props.setLocal({
-                selected: e.target.checked as boolean,
-                expanded: props.local.expanded,
-              })
-            }}
-          />
-          <Heading
-            size="sm"
-            css={{
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            {title}
-          </Heading>
-        </HStack>
-        <Show when={me().role === 2}>
-          <Center w={cols[1].w}>
-            <Creator name={props.creator} role={props.creator_role} />
-          </Center>
-        </Show>
-        <Center w={cols[2].w}>
-          <TaskState state={props.state} />
-        </Center>
-        <Progress
-          w={cols[3].w}
-          trackColor="$info3"
-          rounded="$full"
-          size="sm"
-          value={props.progress}
-          mr="$1"
-        >
-          <ProgressIndicator color="$info8" rounded="$md" />
-          {/* <ProgressLabel /> */}
-        </Progress>
-        <Center w={cols[1].w}>
-          <Text
-            size="sm"
-            css={{
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            {speedText}
-          </Text>
-        </Center>
-        <Flex w={cols[5].w} gap="$1">
-          <Spacer />
-          <Show when={props.canRetry}>
-            <Button
-              size="sm"
-              disabled={!canRetry}
-              display={canRetry ? "block" : "none"}
-              loading={retryLoading()}
-              onClick={async () => {
-                const resp = await retry()
-                handleResp(resp, () => {
-                  notify.info(t("tasks.retry"))
-                  setDeleted(true)
+      <VStack
+        w="$full"
+        minW="0"
+        alignItems="stretch"
+        spacing="0"
+        p="10px"
+        rounded="8px"
+        borderWidth="1px"
+        borderColor={
+          props.local.selected
+            ? p().indigo
+            : statusBorderColor(taskTone(props.state), p())
+        }
+        bgColor={props.local.selected ? p().indigoBg : p().panel}
+        title={t(`tasks.state.${props.state}`)}
+      >
+        <HStack w="$full" alignItems="flex-start" gap="8px" minW="0">
+          <Box pt="2px" flexShrink={0}>
+            <Checkbox
+              aria-label={t("tasks.select_task", { name: title })}
+              checked={props.local.selected}
+              on:click={(e: MouseEvent) => {
+                e.stopPropagation()
+              }}
+              onChange={(e: any) => {
+                props.setLocal({
+                  selected: e.target.checked as boolean,
+                  expanded: props.local.expanded,
                 })
               }}
+            />
+          </Box>
+          <VStack flex="1" minW="0" alignItems="stretch" spacing="6px">
+            <HStack
+              w="$full"
+              alignItems="center"
+              justifyContent="space-between"
+              gap="8px"
+              flexWrap="wrap"
             >
-              {t(`tasks.retry`)}
-            </Button>
-          </Show>
-          <Button
-            size="sm"
-            colorScheme="danger"
-            loading={operateLoading()}
-            onClick={async () => {
-              const resp = await operate()
-              handleResp(resp, () => {
-                notify.success(t("global.delete_success"))
-                setDeleted(true)
-              })
-            }}
-          >
-            {t(`global.${operateName}`)}
-          </Button>
-          <Button
-            size="sm"
-            colorScheme="neutral"
-            onClick={() => {
-              props.setLocal({
-                selected: props.local.selected,
-                expanded: !props.local.expanded,
-              })
-            }}
-          >
-            {props.local.expanded ? t(`tasks.fold`) : t(`tasks.expand`)}
-          </Button>
-        </Flex>
-      </HStack>
-      <Show when={props.local.expanded}>
-        <VStack
-          css={{ wordBreak: "break-all", fontSize: "0.8em" }}
-          w="$full"
-          pl="$2"
-          pr="$2"
-        >
-          <Grid
-            templateColumns="min-content 1fr"
+              <HStack
+                spacing="6px"
+                alignItems="center"
+                flexWrap="wrap"
+                minW="0"
+              >
+                <Show when={me().role === 2 && props.creator_role >= 0}>
+                  <TaskPill
+                    label={props.creator}
+                    tone={creatorTone(props.creator_role)}
+                    palette={p()}
+                  />
+                </Show>
+              </HStack>
+              <HStack
+                spacing="6px"
+                alignItems="center"
+                flexWrap="wrap"
+                flexShrink={0}
+              >
+                <Show when={props.canRetry && canRetry}>
+                  <Button
+                    size="xs"
+                    colorScheme="accent"
+                    loading={retryLoading()}
+                    onClick={async () => {
+                      const resp = await retry()
+                      handleResp(resp, () => {
+                        notify.info(t("tasks.retry"))
+                        setDeleted(true)
+                      })
+                    }}
+                  >
+                    {t(`tasks.retry`)}
+                  </Button>
+                </Show>
+                <Button
+                  size="xs"
+                  colorScheme="danger"
+                  loading={operateLoading()}
+                  onClick={async () => {
+                    const resp = await operate()
+                    handleResp(resp, () => {
+                      notify.success(t("global.delete_success"))
+                      setDeleted(true)
+                    })
+                  }}
+                >
+                  {t(`global.${operateName}`)}
+                </Button>
+                <Button
+                  size="xs"
+                  colorScheme="neutral"
+                  aria-label={
+                    props.local.expanded
+                      ? t("tasks.hide_details")
+                      : t("tasks.show_details")
+                  }
+                  title={
+                    props.local.expanded
+                      ? t("tasks.hide_details")
+                      : t("tasks.show_details")
+                  }
+                  onClick={() => {
+                    props.setLocal({
+                      selected: props.local.selected,
+                      expanded: !props.local.expanded,
+                    })
+                  }}
+                >
+                  <Text fontSize="11px">{t("tasks.details")}</Text>
+                </Button>
+              </HStack>
+            </HStack>
+
+            <Text
+              fontSize="12px"
+              fontWeight="500"
+              lineHeight="1.4"
+              color={p().text}
+              title={title}
+              css={{ wordBreak: "break-all" }}
+            >
+              {title}
+            </Text>
+
+            <HStack spacing="10px" alignItems="center" minW="0">
+              <Box
+                flex="1"
+                h="6px"
+                rounded="$full"
+                bgColor={p().border}
+                overflow="hidden"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(props.progress)}
+              >
+                <Box
+                  h="$full"
+                  rounded="$full"
+                  css={{
+                    width: `${Math.max(0, Math.min(100, props.progress))}%`,
+                    backgroundImage: `linear-gradient(90deg, ${p().skyDot}, ${p().indigo})`,
+                  }}
+                />
+              </Box>
+              <Text
+                fontSize="11px"
+                fontFamily="$mono"
+                fontWeight="500"
+                color={p().muted}
+                flexShrink={0}
+              >
+                {Math.round(props.progress)}%
+              </Text>
+              <Text
+                fontSize="11px"
+                fontFamily="$mono"
+                color={p().muted}
+                flexShrink={0}
+              >
+                {speedText}
+              </Text>
+            </HStack>
+          </VStack>
+        </HStack>
+
+        <Show when={props.local.expanded}>
+          <Box
             w="$full"
-            columnGap="$4"
-            mb="$2"
+            mt="8px"
+            p="10px"
+            rounded="6px"
+            borderWidth="1px"
+            borderColor={p().cardBorder}
+            bgColor={p().input}
+            css={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+              gap: "10px",
+            }}
           >
             <Show when={startTime !== -1}>
-              <GridItem
-                color="$neutral9"
-                textAlign="right"
-                css={{ whiteSpace: "nowrap" }}
-              >
-                {t(`tasks.attr.time_elapsed`)}
-              </GridItem>
-              <GridItem color="$neutral9">
-                {getTimeStr(endTime - startTime)}
-              </GridItem>
+              <TaskDetail
+                label={t(`tasks.attr.time_elapsed`)}
+                value={getTimeStr(endTime - startTime)}
+                palette={p()}
+              />
             </Show>
             <Show when={matches !== null}>
               <For each={Object.entries(props.nameAnalyzer.attrs)}>
                 {(entry) => {
                   const value = entry[1](matches as RegExpMatchArray)
                   return value === undefined ? null : (
-                    <Show when={entry[1] !== undefined}>
-                      <GridItem
-                        color="$neutral9"
-                        textAlign="right"
-                        css={{ whiteSpace: "nowrap" }}
-                      >
-                        {entry[0]}
-                      </GridItem>
-                      <GridItem color="$neutral9">{value}</GridItem>
+                    <Show when={value !== undefined}>
+                      <TaskDetail
+                        label={entry[0]}
+                        value={value}
+                        palette={p()}
+                      />
                     </Show>
                   )
                 }}
               </For>
             </Show>
-            <GridItem
-              color="$neutral9"
-              textAlign="right"
-              css={{ whiteSpace: "nowrap" }}
-            >
-              {t(`tasks.attr.status`)}
-            </GridItem>
-            <GridItem color="$neutral9">{props.status}</GridItem>
             <Show when={props.error}>
-              <GridItem
-                color="$danger9"
-                textAlign="right"
-                css={{ whiteSpace: "nowrap" }}
-              >
-                {t(`tasks.attr.err`)}
-              </GridItem>
-              <GridItem color="$danger9">{props.error}</GridItem>
+              <TaskDetail
+                label={t(`tasks.attr.err`)}
+                value={props.error}
+                palette={p()}
+                danger
+              />
             </Show>
-          </Grid>
-          <Divider />
-        </VStack>
-      </Show>
+          </Box>
+        </Show>
+      </VStack>
     </Show>
   )
 }
