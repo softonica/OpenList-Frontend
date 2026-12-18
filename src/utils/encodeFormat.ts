@@ -45,6 +45,13 @@ export function statusRank(status: EncodeStatus): number {
   return STATUS_RANK[status] ?? 5
 }
 
+// The Encode Jobs page must keep polling even when its last response had no
+// active jobs. A batch submitted from another page creates pending jobs that
+// would otherwise stay invisible until a manual refresh.
+export function encodePollDelay(activeCount: number): number {
+  return activeCount > 0 ? 3000 : 15000
+}
+
 export function orderJobIds(
   prevOrder: string[],
   incoming: EncodeJob[],

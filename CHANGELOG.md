@@ -6,6 +6,18 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ## [Unreleased]
 
+### Fixed
+
+- **Encode Jobs tetap polling saat antrean kosong** — halaman `/@manage/tasks/encode`
+  sebelumnya menghentikan polling otomatis ketika respons terakhir tidak punya
+  job aktif (`pending`, `downloading`, `encoding`, `paused`, `uploading`), sehingga
+  job baru yang dibuat dari halaman lain (Encode Batch/watcher) tidak muncul sampai
+  pengguna menekan Refresh. Sekarang halaman tetap polling 15 detik saat idle dan
+  3 detik saat ada job aktif, sehingga antrian waiting yang baru dibuat muncul
+  otomatis dan bisa dibatalkan sebagian lewat checkbox + `Cancel Selected` atau
+  per job via tombol `Cancel`. Implementasi: `src/utils/encodeFormat.ts`,
+  `src/pages/manage/tasks/Encode.tsx`, `src/utils/encodeFormat.test.ts`.
+
 ### Added
 
 - **Label form driver Nova Storage** — label bahasa Inggris untuk driver baru

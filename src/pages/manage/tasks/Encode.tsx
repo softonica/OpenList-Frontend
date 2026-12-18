@@ -25,7 +25,7 @@ import type { EncodeJob, EncodeOverview, EncodeStatus } from "~/types/encode"
 import { UserMethods, formatDuration, PEmptyResp, PResp } from "~/types"
 import { handleResp, notify, r } from "~/utils"
 import { me } from "~/store"
-import { orderJobIds } from "~/utils/encodeFormat"
+import { orderJobIds, encodePollDelay } from "~/utils/encodeFormat"
 import EncodeJobCard from "./EncodeJobCard"
 import {
   darkPalette,
@@ -656,7 +656,7 @@ const Encode = () => {
   let refreshing = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
-  let hasActiveJobs = true
+  let pollDelayMs = encodePollDelay(0)
 
   const refresh = async (): Promise<{ ok: boolean; activeCount: number }> => {
     // Start both requests together; overview never blocks the job list.
@@ -725,11 +725,12 @@ const Encode = () => {
     }
     if (disposed) return
     if (typeof document !== "undefined" && document.hidden) return
-    if (!hasActiveJobs) return
+    // Even with no active jobs the page polls slowly: a batch submitted
+    // elsewhere can create pending jobs that must appear without a refresh.
     timer = setTimeout(() => {
       if (typeof document !== "undefined" && document.hidden) return
       void runRefresh()
-    }, 3000)
+    }, pollDelayMs)
   }
 
   const runRefresh = async () => {
@@ -738,7 +739,7 @@ const Encode = () => {
     try {
       const result = await refresh()
       if (result.ok) {
-        hasActiveJobs = result.activeCount > 0
+        pollDelayMs = encodePollDelay(result.activeCount)
       }
     } finally {
       refreshing = false

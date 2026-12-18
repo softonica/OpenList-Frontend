@@ -4,6 +4,7 @@ import type { EncodeJob } from "~/types/encode"
 // Node's type stripping needs the explicit .ts extension, which TypeScript
 // only permits through allowImportingTsExtensions; the test runs via node.
 import {
+  encodePollDelay,
   estimatedFinalBytes,
   formatClock,
   formatEta,
@@ -83,4 +84,12 @@ test("estimatedFinalBytes hides noisy estimate", () => {
     estimatedFinalBytes(job({ progress: 0.5, output_bytes: 100 })),
     200,
   )
+})
+
+test("encodePollDelay keeps polling when there are no active jobs", () => {
+  assert.equal(encodePollDelay(0) > 0, true)
+})
+
+test("encodePollDelay polls active jobs faster than an idle queue", () => {
+  assert.equal(encodePollDelay(2) < encodePollDelay(0), true)
 })
