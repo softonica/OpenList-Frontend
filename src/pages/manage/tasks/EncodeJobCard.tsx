@@ -26,6 +26,7 @@ import {
   formatClock,
   formatEta,
   totalFrames,
+  transferBytesText,
 } from "~/utils/encodeFormat"
 import { getFileSize } from "~/utils"
 import {
@@ -194,25 +195,33 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
   const segmentIndices = () =>
     Array.from({ length: segmentCount() }, (_, index) => index)
 
+  const isTransfer = () =>
+    status() === "downloading" || status() === "uploading"
+
   const filledCount = () => {
-    if (status() === "uploading" || status() === "done") {
+    if (status() === "done") {
       return segmentCount()
     }
     return Math.round(progress() * segmentCount())
   }
 
-  const activeSegment = () =>
-    (status() === "encoding" || status() === "paused") && progress() < 1
-      ? Math.min(Math.max(filledCount() - 1, 0), segmentCount() - 1)
-      : -1
+  const activeSegment = () => {
+    if (status() === "encoding" || status() === "paused") {
+      return progress() < 1
+        ? Math.min(Math.max(filledCount() - 1, 0), segmentCount() - 1)
+        : -1
+    }
+    if (isTransfer()) {
+      return progress() < 1
+        ? Math.min(Math.max(filledCount() - 1, 0), segmentCount() - 1)
+        : -1
+    }
+    return -1
+  }
 
-  const isShimmer = () => status() === "downloading"
-  const hasFill = () => status() !== "pending" && status() !== "downloading"
+  const hasFill = () => status() !== "pending"
 
   const segmentBackground = (index: number) => {
-    if (isShimmer()) {
-      return undefined
-    }
     if (!hasFill() || index >= filledCount()) {
       return p().border
     }
@@ -221,7 +230,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
 
   const segmentCss = (index: number): SystemStyleObject => {
     const styles: SystemStyleObject = {}
-    if (isShimmer()) {
+    if (isTransfer() && index === activeSegment()) {
       styles.backgroundImage = `linear-gradient(90deg, ${p().neutralBg}, ${p().neutralBorder}, ${p().neutralBg})`
       styles.backgroundSize = "200% 100%"
     } else if (hasFill() && index < filledCount()) {
@@ -240,7 +249,7 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
     if (index === activeSegment() && status() === "encoding") {
       classes.push("encode-strip-pulse")
     }
-    if (isShimmer()) {
+    if (index === activeSegment() && isTransfer()) {
       classes.push("encode-strip-shimmer")
     }
     return classes.join(" ") || undefined
@@ -370,6 +379,16 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
     return formatEta(props.job.eta)
   }
 
+  const transferSpeedText = () => props.job.speed?.trim() || "—"
+
+  const transferEtaText = () =>
+    props.job.speed?.trim() ? formatEta(props.job.eta) : "—"
+
+  const transferredText = () =>
+    transferBytesText(props.job, (bytes) =>
+      bytes > 0 ? getFileSize(bytes) : "0B",
+    )
+
   const queueText = () =>
     isFiniteNumber(props.queuePosition) ? `#${props.queuePosition}` : "—"
 
@@ -440,8 +459,9 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
     switch (status()) {
       case "encoding":
         return "encoding"
+      case "downloading":
       case "uploading":
-        return "uploading"
+        return "transfer"
       case "paused":
         return "paused"
       default:
@@ -553,55 +573,74 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
         gap="10px"
       >
         <Show
-          when={statsVariant() === "paused"}
+          when={statsVariant() === "transfer"}
           fallback={
             <Show
-              when={statsVariant() === "waiting"}
+              when={statsVariant() === "paused"}
               fallback={
-                <>
+                <Show
+                  when={statsVariant() === "waiting"}
+                  fallback={
+                    <>
+                      <Stat
+                        label={t("manage.encode_admin.stat_progress")}
+                        value={progressText()}
+                        palette={p()}
+                      />
+                      <Stat
+                        label={t("manage.encode_admin.stat_frame")}
+                        value={frameText()}
+                        palette={p()}
+                      />
+                      <Stat
+                        label={t("manage.encode_admin.stat_speed")}
+                        value={speedText()}
+                        palette={p()}
+                      />
+                      <Stat
+                        label={t("manage.encode_admin.stat_size")}
+                        value={sizeText()}
+                        palette={p()}
+                      />
+                      <Stat
+                        label={t("manage.encode_admin.stat_eta")}
+                        value={etaText()}
+                        palette={p()}
+                      />
+                    </>
+                  }
+                >
                   <Stat
-                    label={t("manage.encode_admin.stat_progress")}
-                    value={progressText()}
+                    label={t("manage.encode_admin.stat_queue")}
+                    value={queueText()}
                     palette={p()}
                   />
                   <Stat
-                    label={t("manage.encode_admin.stat_frame")}
-                    value={frameText()}
-                    palette={p()}
-                  />
-                  <Show when={statsVariant() === "encoding"}>
-                    <Stat
-                      label={t("manage.encode_admin.stat_speed")}
-                      value={speedText()}
-                      palette={p()}
-                    />
-                  </Show>
-                  <Stat
-                    label={t("manage.encode_admin.stat_size")}
-                    value={sizeText()}
+                    label={t("manage.encode_admin.stat_created")}
+                    value={createdText()}
                     palette={p()}
                   />
                   <Stat
-                    label={t("manage.encode_admin.stat_eta")}
-                    value={etaText()}
+                    label={t("manage.encode_admin.source")}
+                    value={sourceText()}
                     palette={p()}
                   />
-                </>
+                </Show>
               }
             >
               <Stat
-                label={t("manage.encode_admin.stat_queue")}
-                value={queueText()}
+                label={t("manage.encode_admin.stat_progress")}
+                value={progressText()}
                 palette={p()}
               />
               <Stat
-                label={t("manage.encode_admin.stat_created")}
-                value={createdText()}
+                label={t("manage.encode_admin.stat_frame")}
+                value={frameText()}
                 palette={p()}
               />
               <Stat
-                label={t("manage.encode_admin.source")}
-                value={sourceText()}
+                label={t("manage.encode_admin.stat_size")}
+                value={sizeText()}
                 palette={p()}
               />
             </Show>
@@ -613,13 +652,18 @@ export default function EncodeJobCard(props: EncodeJobCardProps) {
             palette={p()}
           />
           <Stat
-            label={t("manage.encode_admin.stat_frame")}
-            value={frameText()}
+            label={t("manage.encode_admin.stat_transferred")}
+            value={transferredText()}
             palette={p()}
           />
           <Stat
-            label={t("manage.encode_admin.stat_size")}
-            value={sizeText()}
+            label={t("manage.encode_admin.stat_speed")}
+            value={transferSpeedText()}
+            palette={p()}
+          />
+          <Stat
+            label={t("manage.encode_admin.stat_eta")}
+            value={transferEtaText()}
             palette={p()}
           />
         </Show>

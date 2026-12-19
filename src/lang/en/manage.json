@@ -178,6 +178,7 @@
     "stat_queue": "Queue",
     "stat_created": "Created",
     "stat_progress": "Progress",
+    "stat_transferred": "Transferred",
     "stat_frame": "Frame",
     "stat_speed": "Speed",
     "stat_size": "Size",

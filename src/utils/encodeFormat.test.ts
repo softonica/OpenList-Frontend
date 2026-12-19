@@ -12,6 +12,7 @@ import {
   orderActiveEncodeJobIds,
   orderJobIds,
   statusRank,
+  transferBytesText,
   // @ts-expect-error TS5097
 } from "./encodeFormat.ts"
 
@@ -136,4 +137,20 @@ test("encodeRetryEligible allows only failed and cancelled jobs", () => {
 
 test("encodePollDelay polls active jobs faster than an idle queue", () => {
   assert.equal(encodePollDelay(2) < encodePollDelay(0), true)
+})
+
+test("transferBytesText formats done over total and handles missing totals", () => {
+  const format = (bytes: number) => `${bytes}B`
+  assert.equal(
+    transferBytesText(
+      job({ transfer_done: 512, transfer_total: 1024 }),
+      format,
+    ),
+    "512B / 1024B",
+  )
+  assert.equal(transferBytesText(job({}), format), "—")
+  assert.equal(
+    transferBytesText(job({ transfer_done: 5, transfer_total: 0 }), format),
+    "—",
+  )
 })

@@ -44,6 +44,8 @@ export interface EncodeJob {
   status: EncodeStatus
   source_path: string
   progress: number
+  transfer_done?: number
+  transfer_total?: number
   resolved_encoder?: string
   encoder_fallback?: boolean
   eta: number

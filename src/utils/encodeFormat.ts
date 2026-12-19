@@ -154,6 +154,22 @@ export function totalFrames(encodeJob: EncodeJob): number | undefined {
   return Math.round(duration * fps)
 }
 
+export function transferBytesText(
+  encodeJob: EncodeJob,
+  formatBytes: (bytes: number) => string,
+): string {
+  const total = encodeJob.transfer_total
+  if (!Number.isFinite(total) || (total as number) <= 0) {
+    return "—"
+  }
+  const rawDone = encodeJob.transfer_done
+  const done =
+    Number.isFinite(rawDone) && (rawDone as number) >= 0
+      ? (rawDone as number)
+      : 0
+  return `${formatBytes(done)} / ${formatBytes(total as number)}`
+}
+
 function createdAtMs(encodeJob: EncodeJob): number {
   const value = Date.parse(encodeJob.created_at)
   return Number.isNaN(value) ? 0 : value
