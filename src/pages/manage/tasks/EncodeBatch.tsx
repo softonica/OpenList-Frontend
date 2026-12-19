@@ -18,6 +18,7 @@ import { Resp } from "~/types"
 import type { EncodeCapabilities } from "~/types/encode"
 import type {
   EncodeWatcherItem,
+  EncodeWatcherProfile,
   EncodeWatcherStatus,
   EncodeWatcherUpsert,
 } from "~/types/encodeWatcher"
@@ -42,6 +43,12 @@ import {
 import { password } from "~/store"
 import { sortWatcherItems } from "~/utils/taskOrder"
 import {
+  mergeWatcherProfile,
+  normalizeWatcherExtensions,
+  watcherPollDelay,
+} from "~/utils/encodeWatcher"
+import { createRequestSequence } from "~/utils/request-sequence"
+import {
   darkPalette,
   taskCssVars,
   statusBorderColor,
@@ -62,23 +69,10 @@ interface FileResult {
   message: string
 }
 
-interface EncodeProfile {
-  video_codec: string
-  video_encoder: "auto" | "nvenc" | "cpu"
-  gpu_cq: number
-  crf: number
-  preset: string
-  audio_mode: string
-  subtitle_mode: string
-  hdr_policy: string
-  delete_source: boolean
-  overwrite: boolean
-}
-
 interface PendingFile {
   path: string
   dstDir: string
-  profile: EncodeProfile
+  profile: EncodeWatcherProfile
 }
 
 const DEFAULT_EXTENSIONS = "mkv,mp4,avi,webm"
@@ -154,8 +148,12 @@ const EncodeBatch = () => {
 
   const [watcherStatus, setWatcherStatus] =
     createSignal<EncodeWatcherStatus | null>(null)
+  const [watcherProfile, setWatcherProfile] =
+    createSignal<EncodeWatcherProfile>({})
   const [watcherItems, setWatcherItems] = createSignal<EncodeWatcherItem[]>([])
   const [autoEnabled, setAutoEnabled] = createSignal(false)
+  const watcherStatusSeq = createRequestSequence()
+  const watcherItemsSeq = createRequestSequence()
   const [watcherSaving, setWatcherSaving] = createSignal(false)
   const [watcherScanning, setWatcherScanning] = createSignal(false)
   const [retryingItemId, setRetryingItemId] = createSignal(0)
@@ -219,6 +217,30 @@ const EncodeBatch = () => {
 
   const sameDir = () =>
     standardizePath(inputDir()) === standardizePath(outputDir())
+
+  const watcherDirty = () => {
+    const status = watcherStatus()
+    if (!status) return false
+    const profile = status.profile ?? {}
+    return Boolean(
+      (status.input_dir && standardizePath(inputDir()) !== status.input_dir) ||
+      (status.output_dir &&
+        standardizePath(outputDir()) !== status.output_dir) ||
+      (status.extensions &&
+        normalizeWatcherExtensions(extensions()) !==
+          normalizeWatcherExtensions(status.extensions)) ||
+      recursive() !== status.recursive ||
+      (profile.video_codec && codec() !== profile.video_codec) ||
+      (profile.video_encoder && videoEncoder() !== profile.video_encoder) ||
+      (typeof profile.gpu_cq === "number" && gpuCq() !== profile.gpu_cq) ||
+      (typeof profile.crf === "number" && crf() !== profile.crf) ||
+      (profile.preset && preset() !== profile.preset) ||
+      (profile.audio_mode && audioMode() !== profile.audio_mode) ||
+      (profile.subtitle_mode && subtitleMode() !== profile.subtitle_mode) ||
+      (typeof profile.delete_source === "boolean" &&
+        deleteSource() !== profile.delete_source),
+    )
+  }
 
   const changeInput = (value: string) => {
     const prev = inputDir()
@@ -299,18 +321,17 @@ const EncodeBatch = () => {
     }
   }
 
-  const buildProfile = (): EncodeProfile => ({
-    video_codec: codec(),
-    video_encoder: videoEncoder(),
-    gpu_cq: gpuCq(),
-    crf: crf(),
-    preset: preset(),
-    audio_mode: audioMode(),
-    subtitle_mode: subtitleMode(),
-    hdr_policy: "reject",
-    delete_source: deleteSource(),
-    overwrite: false,
-  })
+  const buildProfile = (): EncodeWatcherProfile =>
+    mergeWatcherProfile(watcherProfile(), {
+      video_codec: codec(),
+      video_encoder: videoEncoder(),
+      gpu_cq: gpuCq(),
+      crf: crf(),
+      preset: preset(),
+      audio_mode: audioMode(),
+      subtitle_mode: subtitleMode(),
+      delete_source: deleteSource(),
+    })
 
   // flushPending submits every queued file. When the server rejects a file
   // because the per-user active-job quota is full (HTTP 429) it stops and
@@ -347,7 +368,13 @@ const EncodeBatch = () => {
       }
       setResults((prev) => ({
         ...prev,
-        [item.path]: { ok, message: resp.message },
+        [item.path]: {
+          ok,
+          message: ok
+            ? t("manage.encode_batch.queued")
+            : resp.message ||
+              t("manage.encode_batch.start_failed", { count: 1 }),
+        },
       }))
     }
     setPending(remaining)
@@ -447,6 +474,7 @@ const EncodeBatch = () => {
 
   const applyWatcherStatus = (status: EncodeWatcherStatus) => {
     setWatcherStatus(status)
+    setWatcherProfile(status.profile ?? {})
     setAutoEnabled(status.auto_enabled)
     if (status.input_dir) setInputDir(status.input_dir)
     if (status.output_dir) setOutputDir(status.output_dir)
@@ -467,16 +495,34 @@ const EncodeBatch = () => {
     }
   }
 
+  // Update only server-owned status/profile snapshot; never touch the form
+  // signals so unsaved edits survive polls and item actions.
+  const applyWatcherServerStatus = (status: EncodeWatcherStatus) => {
+    setWatcherStatus(status)
+    setWatcherProfile(status.profile ?? {})
+    setAutoEnabled(status.auto_enabled)
+  }
+
   const loadWatcher = async () => {
+    const token = watcherStatusSeq.next()
     const resp = await getEncodeWatcher()
-    if (resp.code === 200 && resp.data) {
+    if (resp.code === 200 && resp.data && watcherStatusSeq.isCurrent(token)) {
       applyWatcherStatus(resp.data)
     }
   }
 
+  const refreshWatcherStatus = async () => {
+    const token = watcherStatusSeq.next()
+    const resp = await getEncodeWatcher()
+    if (resp.code === 200 && resp.data && watcherStatusSeq.isCurrent(token)) {
+      applyWatcherServerStatus(resp.data)
+    }
+  }
+
   const loadWatcherItems = async () => {
+    const token = watcherItemsSeq.next()
     const resp = await listEncodeWatcherItems({ page: 1, page_size: 20 })
-    if (resp.code === 200) {
+    if (resp.code === 200 && watcherItemsSeq.isCurrent(token)) {
       setWatcherItems(sortWatcherItems(resp.data?.items ?? []))
     }
   }
@@ -486,17 +532,21 @@ const EncodeBatch = () => {
     output_dir: standardizePath(outputDir()),
     extensions: Array.from(parseExtensions()),
     recursive: recursive(),
-    max_depth: MAX_SCAN_DEPTH,
+    max_depth: Math.max(1, watcherStatus()?.max_depth || MAX_SCAN_DEPTH),
     auto_enabled: auto,
     profile: buildProfile(),
   })
 
   const saveWatcher = async (auto: boolean) => {
+    watcherStatusSeq.next()
     setWatcherSaving(true)
     const resp = await putEncodeWatcher(watcherBody(auto))
+    watcherStatusSeq.next()
     setWatcherSaving(false)
     if (resp.code === 200 && resp.data) {
       applyWatcherStatus(resp.data)
+      watcherItemsSeq.next()
+      await loadWatcherItems()
       notify.success(t("manage.encode_batch.auto_saved"))
       return true
     }
@@ -512,14 +562,18 @@ const EncodeBatch = () => {
   }
 
   const scanWatcherNow = async () => {
+    watcherStatusSeq.next()
+    watcherItemsSeq.next()
     setWatcherScanning(true)
     const resp = await scanEncodeWatcher()
+    watcherStatusSeq.next()
+    watcherItemsSeq.next()
     setWatcherScanning(false)
     if (resp.code === 200) {
       if (resp.data?.status) {
-        applyWatcherStatus(resp.data.status)
+        applyWatcherServerStatus(resp.data.status)
       } else {
-        await loadWatcher()
+        await refreshWatcherStatus()
       }
       await loadWatcherItems()
     } else {
@@ -528,24 +582,36 @@ const EncodeBatch = () => {
   }
 
   const retryWatcherItem = async (id: number) => {
+    watcherStatusSeq.next()
+    watcherItemsSeq.next()
     setRetryingItemId(id)
     const resp = await retryEncodeWatcherItem(id)
+    watcherStatusSeq.next()
+    watcherItemsSeq.next()
     setRetryingItemId(0)
     if (resp.code === 200) {
+      notify.success(t("manage.encode_batch.watcher_retry_ready"))
       await loadWatcherItems()
-      await loadWatcher()
+      await refreshWatcherStatus()
     } else {
       notify.error(resp.message)
     }
   }
 
   const deleteWatcherItem = async (id: number) => {
+    if (!window.confirm(t("manage.encode_batch.watcher_delete_confirm"))) {
+      return
+    }
+    watcherStatusSeq.next()
+    watcherItemsSeq.next()
     setDeletingItemId(id)
     const resp = await deleteEncodeWatcherItem(id)
+    watcherStatusSeq.next()
+    watcherItemsSeq.next()
     setDeletingItemId(0)
     if (resp.code === 200) {
       await loadWatcherItems()
-      await loadWatcher()
+      await refreshWatcherStatus()
     } else {
       notify.error(resp.message)
     }
@@ -555,8 +621,12 @@ const EncodeBatch = () => {
     if (!window.confirm(t("manage.encode_batch.watcher_clear_confirm"))) {
       return
     }
+    watcherStatusSeq.next()
+    watcherItemsSeq.next()
     setClearingItems(true)
     const resp = await clearEncodeWatcherItems()
+    watcherStatusSeq.next()
+    watcherItemsSeq.next()
     setClearingItems(false)
     if (resp.code === 200) {
       const deleted = resp.data?.deleted ?? 0
@@ -564,7 +634,7 @@ const EncodeBatch = () => {
         t("manage.encode_batch.watcher_clear_done", { count: deleted }),
       )
       await loadWatcherItems()
-      await loadWatcher()
+      await refreshWatcherStatus()
     } else {
       notify.error(resp.message)
     }
@@ -621,7 +691,11 @@ const EncodeBatch = () => {
     const hasNonTerminalItem = watcherItems().some((item) =>
       NON_TERMINAL_WATCHER_STATUSES.has(item.status),
     )
-    const delay = hasPendingQueue || hasNonTerminalItem ? 3000 : 15000
+    const delay = watcherPollDelay(
+      hasPendingQueue,
+      hasNonTerminalItem,
+      autoEnabled(),
+    )
     timer = setTimeout(() => {
       if (typeof document !== "undefined" && document.hidden) return
       void runTick()
@@ -632,7 +706,7 @@ const EncodeBatch = () => {
     if (refreshing) return
     refreshing = true
     try {
-      await loadWatcherItems()
+      await Promise.all([loadWatcherItems(), refreshWatcherStatus()])
       await flushPending(false)
     } finally {
       refreshing = false
@@ -655,8 +729,14 @@ const EncodeBatch = () => {
   }
 
   void loadCapabilities()
-  void loadWatcher()
-  void runTick()
+  // Initial full load must finish before the poller starts: refreshWatcherStatus
+  // shares watcherStatusSeq and would otherwise invalidate the load response
+  // before applyWatcherStatus can populate the form from the server snapshot.
+  void loadWatcher().finally(() => {
+    if (!disposed) {
+      void runTick()
+    }
+  })
 
   onCleanup(() => {
     disposed = true
@@ -682,9 +762,16 @@ const EncodeBatch = () => {
     return tone ? statusBorderColor(tone, p()) : p().borderSoft
   }
 
-  const fileError = (file: ScannedFile) => {
+  const fileResult = (file: ScannedFile) => {
     const result = results()[file.path]
-    return result && !result.ok && result.message ? result.message : ""
+    if (result) return result.message
+    return isPending(file.path) ? t("manage.encode_batch.queued") : ""
+  }
+
+  const fileResultColor = (file: ScannedFile) => {
+    const result = results()[file.path]
+    if (!result) return p().muted
+    return result.ok ? p().emeraldText : p().roseText
   }
 
   return (
@@ -907,6 +994,14 @@ const EncodeBatch = () => {
                   ? t("manage.encode_batch.scanning")
                   : t("manage.encode_batch.scan")}
               </Button>
+              <Button
+                size="sm"
+                colorScheme="neutral"
+                variant="outline"
+                onClick={() => to("/@manage/tasks/encode")}
+              >
+                {t("manage.encode_batch.view_jobs_on_encode_page")}
+              </Button>
               <Show when={scanned()}>
                 <Text fontSize="12px" fontWeight="500" color={p().textSoft}>
                   {t("manage.encode_batch.files_found", {
@@ -1097,6 +1192,11 @@ const EncodeBatch = () => {
             </Show>
 
             <TaskButtonRow>
+              <Show when={watcherDirty()}>
+                <Text fontSize="11px" color={p().amberText} fontWeight="600">
+                  {t("manage.encode_batch.unsaved_changes")}
+                </Text>
+              </Show>
               <Button
                 size="sm"
                 colorScheme="neutral"
@@ -1509,13 +1609,13 @@ const EncodeBatch = () => {
                               </Text>
                             </HStack>
                           </HStack>
-                          <Show when={fileError(file)}>
+                          <Show when={fileResult(file)}>
                             <Text
                               fontSize="10px"
-                              color={p().roseText}
+                              color={fileResultColor(file)}
                               css={{ wordBreak: "break-all" }}
                             >
-                              {fileError(file)}
+                              {fileResult(file)}
                             </Text>
                           </Show>
                         </VStack>
@@ -1581,15 +1681,15 @@ const EncodeBatch = () => {
                           {getFileSize(file.size)}
                         </Text>
                         <VStack alignItems="flex-end" spacing="2px" minW="0">
-                          <Show when={fileError(file)}>
+                          <Show when={fileResult(file)}>
                             <Text
                               fontSize="10px"
-                              color={p().roseText}
+                              color={fileResultColor(file)}
                               textAlign="right"
-                              title={fileError(file)}
+                              title={fileResult(file)}
                               css={{ wordBreak: "break-all" }}
                             >
-                              {fileError(file)}
+                              {fileResult(file)}
                             </Text>
                           </Show>
                         </VStack>

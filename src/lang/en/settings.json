@@ -34,6 +34,8 @@
   "encode_max_active_jobs_per_user-tips": "Maximum number of active encode jobs a user may have.",
   "encode_max_queue": "Queue capacity",
   "encode_max_queue-tips": "Maximum number of queued encode jobs.",
+  "encode_history_limit": "Finished history limit",
+  "encode_history_limit-tips": "Maximum finished encode jobs kept per user (0 = unlimited).",
   "encode_allow_guest": "Allow guests",
   "encode_allow_guest-tips": "Allow guest users to create encode jobs.",
   "encode_allow_hdr_allow": "Allow HDR pass-through",

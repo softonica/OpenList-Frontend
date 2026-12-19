@@ -32,10 +32,6 @@ export const SwitchLanguage = <C extends ElementType = "button">(
     localStorage.setItem("lang", lang)
   }
 
-  if (!localStorage.getItem("lang")) {
-    switchLang("id")
-  }
-
   return (
     <>
       <Menu>

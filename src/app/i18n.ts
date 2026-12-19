@@ -1,5 +1,6 @@
 import * as i18n from "@solid-primitives/i18n"
 import { createResource, createSignal } from "solid-js"
+import { DEFAULT_LOCALE, LOCALE_VERSION, resolveInitialLocale } from "./locale"
 export { i18n }
 
 // glob search by Vite
@@ -20,23 +21,23 @@ export const languages = Object.keys(langs).map((langPath) => {
   return { code: langCode, lang: langName }
 })
 
-// Default language: Indonesian. User can still switch via language selector.
-const defaultLang = "id"
+// Default language: English. Only the en dictionary is shipped, so stale
+// stored preferences (such as "id") are ignored by resolveInitialLocale.
+const defaultLang = DEFAULT_LOCALE
 
-// One-time migration: clear old language preference so new default ("id") takes effect
+// One-time migration: clear old language preference so the new default takes effect
 const LANG_VERSION_KEY = "lang-version"
-const CURRENT_LANG_VERSION = "3"
+const CURRENT_LANG_VERSION = LOCALE_VERSION
 if (localStorage.getItem(LANG_VERSION_KEY) !== CURRENT_LANG_VERSION) {
   localStorage.removeItem("lang")
   localStorage.setItem(LANG_VERSION_KEY, CURRENT_LANG_VERSION)
 }
 
 // Get initial language from localStorage or fallback to defaultLang
-export let initialLang = localStorage.getItem("lang") ?? defaultLang
-
-if (!languages.some((lang) => lang.code === initialLang)) {
-  initialLang = defaultLang
-}
+export let initialLang = resolveInitialLocale(
+  localStorage.getItem("lang"),
+  languages.map((lang) => lang.code),
+) as Lang
 
 // Type imports
 // use `type` to not include the actual dictionary in the bundle
@@ -71,12 +72,14 @@ const fetchDictionary = async (locale: Lang): Promise<Dictionary> => {
 
     return flatDict
   } catch (err) {
-    console.error(`Error loading dictionary for locale: ${locale}`, err)
-    // Fallback to English if the requested locale fails to load
+    // Missing/unavailable locale falls back silently to English instead of
+    // emitting a console error on every navigation.
     if (locale !== "en") {
       return await fetchEnDict()
     }
-    throw new Error(`Failed to load dictionary for ${locale}`)
+    throw new Error(`Failed to load dictionary for ${locale}`, {
+      cause: err,
+    })
   }
 }
 

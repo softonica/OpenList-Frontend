@@ -23,7 +23,9 @@ import { Paginator } from "~/components"
 import { useFetch, useManageTitle, useT } from "~/hooks"
 import type { EncodeJob, EncodeOverview, EncodeStatus } from "~/types/encode"
 import { UserMethods, formatDuration, PEmptyResp, PResp } from "~/types"
+import type { Resp } from "~/types"
 import { handleResp, notify, r } from "~/utils"
+import { createCoalescedRunner, encodeJobsPath } from "~/utils/encodeJobs"
 import { me } from "~/store"
 import {
   encodePollDelay,
@@ -52,6 +54,13 @@ const isActive = (status: EncodeStatus) => activeStatuses.includes(status)
 
 const activePageSize = 10
 const finishedPageSize = 20
+
+interface FinishedJobsResponse {
+  items: EncodeJob[]
+  total: number
+  page: number
+  page_size: number
+}
 
 const STATUS_LABEL_KEY: Record<EncodeStatus, string> = {
   pending: "manage.encode_admin.status_waiting",
@@ -103,7 +112,7 @@ const formatLocal = (value?: string) => {
 const outputPath = (job: EncodeJob) =>
   job.output_path || [job.dst_dir, job.dst_name].filter(Boolean).join("/")
 
-const rowError = (job: EncodeJob) => job.error || job.error_code || ""
+const rowError = (job: EncodeJob) => job.error_code || job.error || ""
 
 const slotColor = (status: EncodeStatus | undefined, c: Palette) => {
   switch (status) {
@@ -176,6 +185,11 @@ const MetaDetail = (props: {
 
 interface FinishedSectionProps {
   jobs: () => EncodeJob[]
+  total: () => number
+  page: () => number
+  onPageChange: (page: number) => void
+  filterValue: () => string
+  onFilterChange: (value: string) => void
   selected: () => Set<string>
   expanded: () => Set<string>
   onToggleSelected: (id: string, value: boolean) => void
@@ -197,53 +211,37 @@ interface FinishedSectionProps {
 const FinishedJobsSection = (props: FinishedSectionProps) => {
   const t = useT()
   const p = () => props.palette
-  const [filterValue, setFilterValue] = createSignal("")
-  const [filter, setFilter] = createSignal(new RegExp(""))
-  const [filterFailed, setFilterFailed] = createSignal(false)
+  let resetFinishedPaginator: ((page?: number) => void) | undefined
+
   createEffect(() => {
-    try {
-      setFilter(new RegExp(filterValue()))
-      setFilterFailed(false)
-    } catch (_) {
-      setFilterFailed(true)
+    const current = props.page()
+    if (resetFinishedPaginator) {
+      resetFinishedPaginator(current)
     }
   })
-  const [page, setPage] = createSignal(1)
 
-  const filtered = createMemo(() => {
-    const re = filter()
-    return props
-      .jobs()
-      .filter((job) =>
-        re.test(
-          `${job.id} ${job.status} ${job.source_path} ${outputPath(job)}`,
-        ),
-      )
-  })
-  const paged = createMemo(() => {
-    const start = (page() - 1) * finishedPageSize
-    return filtered().slice(start, start + finishedPageSize)
-  })
+  const visibleJobs = createMemo(() => props.jobs())
   const selectedInSection = createMemo(() =>
-    filtered().filter((job) => props.selected().has(job.id)),
+    visibleJobs().filter((job) => props.selected().has(job.id)),
   )
   const allSelected = createMemo(
     () =>
-      filtered().length > 0 &&
-      filtered().every((job) => props.selected().has(job.id)),
+      visibleJobs().length > 0 &&
+      visibleJobs().every((job) => props.selected().has(job.id)),
   )
   const isIndeterminate = createMemo(
     () =>
-      filtered().some((job) => props.selected().has(job.id)) && !allSelected(),
+      visibleJobs().some((job) => props.selected().has(job.id)) &&
+      !allSelected(),
   )
   const allExpanded = createMemo(
     () =>
-      filtered().length > 0 &&
-      filtered().every((job) => props.expanded().has(job.id)),
+      visibleJobs().length > 0 &&
+      visibleJobs().every((job) => props.expanded().has(job.id)),
   )
 
   const selectAll = (value: boolean) => {
-    for (const job of filtered()) {
+    for (const job of visibleJobs()) {
       props.onToggleSelected(job.id, value)
     }
   }
@@ -299,7 +297,7 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
             <Box px="4px" title={t("manage.encode_admin.select_all")}>
               <Checkbox
                 aria-label={t("manage.encode_admin.select_all")}
-                disabled={filtered().length === 0}
+                disabled={visibleJobs().length === 0}
                 checked={allSelected()}
                 indeterminate={isIndeterminate()}
                 onChange={(e: any) => selectAll(e.target.checked as boolean)}
@@ -310,7 +308,7 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
               colorScheme="danger"
               variant="outline"
               loading={props.clearLoading()}
-              disabled={filtered().length === 0}
+              disabled={props.total() === 0}
               onClick={() => props.onClearFinished()}
             >
               {t("manage.encode_admin.clear_finished")}
@@ -330,10 +328,10 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
           <Button
             size="sm"
             colorScheme="neutral"
-            disabled={filtered().length === 0}
+            disabled={visibleJobs().length === 0}
             onClick={() => {
               const target = !allExpanded()
-              for (const job of filtered()) {
+              for (const job of visibleJobs()) {
                 if (props.expanded().has(job.id) !== target) {
                   props.onToggleExpanded(job.id)
                 }
@@ -356,15 +354,16 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
             width={{ "@initial": "$full", "@sm": "160px" }}
             aria-label={t("tasks.filter")}
             placeholder={t("tasks.filter")}
-            value={filterValue()}
-            onInput={(e: any) => setFilterValue(e.target.value as string)}
-            invalid={filterFailed()}
+            value={props.filterValue()}
+            onInput={(e: any) => {
+              props.onFilterChange(e.target.value as string)
+            }}
           />
         </Box>
       </Box>
 
       <VStack w="$full" alignItems="stretch" spacing="8px">
-        <For each={paged()}>
+        <For each={visibleJobs()}>
           {(job) => {
             const source = separatePath(job.source_path)
             const expanded = () => props.expanded().has(job.id)
@@ -603,7 +602,7 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
             )
           }}
         </For>
-        <Show when={filtered().length === 0}>
+        <Show when={props.total() === 0}>
           <Text fontSize="12px" color={p().muted} px="12px" py="12px">
             {t("manage.encode_admin.empty")}
           </Text>
@@ -611,10 +610,13 @@ const FinishedJobsSection = (props: FinishedSectionProps) => {
       </VStack>
 
       <Paginator
-        total={filtered().length}
+        total={props.total()}
         defaultPageSize={finishedPageSize}
+        setResetCallback={(callback) => {
+          resetFinishedPaginator = callback
+        }}
         onChange={(page) => {
-          setPage(page)
+          props.onPageChange(page)
         }}
       />
     </VStack>
@@ -646,12 +648,20 @@ const Encode = () => {
     }
   }
 
-  const [loading, getJobs] = useFetch((): PResp<EncodeJob[]> =>
-    r.get(isAdmin() ? "/admin/encode/jobs" : "/fs/encode/jobs"),
-  )
+  const [loading, setLoading] = createSignal(false)
   const [, getOverview] = useFetch((): PResp<EncodeOverview> =>
     r.get("/admin/encode/overview"),
   )
+  const fetchActiveJobs = () =>
+    r.get(encodeJobsPath(isAdmin(), "active")) as unknown as Resp<EncodeJob[]>
+  const fetchFinishedJobs = (page: number, q: string) =>
+    r.get(
+      encodeJobsPath(isAdmin(), "finished", {
+        page,
+        pageSize: finishedPageSize,
+        q: q.trim() || undefined,
+      }),
+    ) as unknown as Resp<FinishedJobsResponse>
 
   const [jobs, setJobs] = createStore<Record<string, EncodeJob>>({})
   const [order, setOrder] = createSignal<string[]>([])
@@ -659,6 +669,9 @@ const Encode = () => {
   const [selected, setSelected] = createSignal<Set<string>>(new Set())
   const [expanded, setExpanded] = createSignal<Set<string>>(new Set())
   const [activePage, setActivePage] = createSignal(1)
+  const [finishedPage, setFinishedPage] = createSignal(1)
+  const [finishedTotal, setFinishedTotal] = createSignal(0)
+  const [finishedFilter, setFinishedFilter] = createSignal("")
   const [bulkLoading, setBulkLoading] = createSignal(false)
   // One warning per job when the server had to fall back from NVENC to CPU.
   const fallbackWarned = new Set<string>()
@@ -669,15 +682,18 @@ const Encode = () => {
     setActivePage(1)
   }
 
-  let refreshing = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
   let pollDelayMs = encodePollDelay(0)
+  // Bumped whenever the requested finished page/filter changes or an action
+  // asks for a forced refresh; the in-flight refresh loop re-runs once if the
+  // version changed underneath it.
+  let queryVersion = 0
 
   const refresh = async (): Promise<{ ok: boolean; activeCount: number }> => {
-    // Start both requests together; overview never blocks the job list.
+    // Start overview together; overview never blocks the job list.
     // Non-admin never calls overview; it stays null and counts fall back to
-    // the job list (handled by fallbackCounts).
+    // the active job list.
     const overviewTask = isAdmin()
       ? getOverview().then((overviewResp) => {
           handleResp(
@@ -693,37 +709,84 @@ const Encode = () => {
     let ok = false
     let activeCount = 0
     try {
-      const jobsResp = await getJobs()
-      handleResp(jobsResp, (data) => {
-        const incoming = data ?? []
-        const ids = new Set(incoming.map((job) => job.id))
-        const next: Record<string, EncodeJob> = {}
-        for (const job of incoming) {
-          next[job.id] = job
-        }
-        setJobs(reconcile(next))
-        for (const job of incoming) {
-          if (
-            job.encoder_fallback &&
-            isActive(job.status) &&
-            job.profile?.video_encoder !== "cpu" &&
-            !fallbackWarned.has(job.id)
-          ) {
-            fallbackWarned.add(job.id)
-            notify.warning(
-              t("manage.encode_admin.encoder_fallback_warning", {
-                name: job.dst_name || job.source_path,
-              }),
-            )
+      const [activeResp, finishedResp] = await Promise.all([
+        fetchActiveJobs(),
+        fetchFinishedJobs(finishedPage(), finishedFilter()),
+      ])
+      let activeJobs: EncodeJob[] = Object.values(jobs).filter((job) =>
+        isActive(job.status),
+      )
+      let finishedJobs: EncodeJob[] = Object.values(jobs).filter(
+        (job) => !isActive(job.status),
+      )
+      let total = finishedTotal()
+      let activeOK = false
+      let finishedOK = false
+      handleResp(
+        activeResp,
+        (data) => {
+          activeJobs = data ?? []
+          activeOK = true
+        },
+        undefined,
+        true,
+        false,
+      )
+      handleResp(
+        finishedResp,
+        (data) => {
+          if (Array.isArray(data)) {
+            finishedJobs = data
+            total = data.length
+          } else {
+            finishedJobs = data?.items ?? []
+            total = data?.total ?? finishedJobs.length
           }
+          finishedOK = true
+        },
+        undefined,
+        true,
+        false,
+      )
+      const incoming = [...activeJobs, ...finishedJobs]
+      const ids = new Set(incoming.map((job) => job.id))
+      const next: Record<string, EncodeJob> = {}
+      for (const job of incoming) {
+        next[job.id] = job
+      }
+      setJobs(reconcile(next))
+      for (const job of activeJobs) {
+        if (
+          job.encoder_fallback &&
+          isActive(job.status) &&
+          job.profile?.video_encoder !== "cpu" &&
+          !fallbackWarned.has(job.id)
+        ) {
+          fallbackWarned.add(job.id)
+          notify.warning(
+            t("manage.encode_admin.encoder_fallback_warning", {
+              name: job.dst_name || job.source_path,
+            }),
+          )
         }
-        const active = incoming.filter((job) => isActive(job.status))
-        setOrder((prev) => orderActiveEncodeJobIds(prev, active))
-        setSelected((prev) => new Set([...prev].filter((id) => ids.has(id))))
-        setExpanded((prev) => new Set([...prev].filter((id) => ids.has(id))))
-        activeCount = active.length
-      })
-      ok = jobsResp.code === 200
+      }
+      setOrder((prev) => orderActiveEncodeJobIds(prev, activeJobs))
+      setSelected((prev) => new Set([...prev].filter((id) => ids.has(id))))
+      setExpanded((prev) => new Set([...prev].filter((id) => ids.has(id))))
+      setFinishedTotal(total)
+      const maxPage = Math.max(1, Math.ceil(total / finishedPageSize))
+      if (finishedPage() > maxPage) {
+        setFinishedPage(maxPage)
+        queryVersion++
+      }
+      activeCount = activeJobs.length
+      ok = activeResp.code === 200 && finishedResp.code === 200
+      if (!activeOK) {
+        ok = false
+      }
+      if (!finishedOK) {
+        ok = false
+      }
     } catch (_) {
       ok = false
       activeCount = 0
@@ -749,18 +812,57 @@ const Encode = () => {
     }, pollDelayMs)
   }
 
-  const runRefresh = async () => {
-    if (refreshing) return
-    refreshing = true
+  const refreshRunner = createCoalescedRunner(async () => {
     try {
-      const result = await refresh()
-      if (result.ok) {
-        pollDelayMs = encodePollDelay(result.activeCount)
+      for (;;) {
+        const seenVersion = queryVersion
+        setLoading(true)
+        try {
+          const result = await refresh()
+          if (result.ok) {
+            pollDelayMs = encodePollDelay(result.activeCount)
+          }
+        } finally {
+          setLoading(false)
+        }
+        if (disposed || seenVersion === queryVersion) break
       }
     } finally {
-      refreshing = false
       schedule()
     }
+  })
+
+  const runRefresh = (): Promise<void> => {
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    return refreshRunner()
+  }
+
+  const forceRefresh = (): Promise<void> => {
+    queryVersion++
+    return runRefresh()
+  }
+
+  let filterDebounce: ReturnType<typeof setTimeout> | undefined
+  const changeFinishedFilter = (value: string) => {
+    setFinishedFilter(value)
+    if (filterDebounce !== undefined) {
+      clearTimeout(filterDebounce)
+    }
+    filterDebounce = setTimeout(() => {
+      filterDebounce = undefined
+      setFinishedPage(1)
+      queryVersion++
+      void runRefresh()
+    }, 250)
+  }
+
+  const changeFinishedPage = (page: number) => {
+    setFinishedPage(page)
+    queryVersion++
+    void runRefresh()
   }
 
   const visibilityHandler = () => {
@@ -782,6 +884,10 @@ const Encode = () => {
     if (timer !== undefined) {
       clearTimeout(timer)
       timer = undefined
+    }
+    if (filterDebounce !== undefined) {
+      clearTimeout(filterDebounce)
+      filterDebounce = undefined
     }
     document.removeEventListener("visibilitychange", visibilityHandler)
   })
@@ -1038,7 +1144,7 @@ const Encode = () => {
     handleResp(
       resp,
       () => {
-        void runRefresh()
+        void forceRefresh()
       },
       (message) => {
         if (failureKey) {
@@ -1078,7 +1184,7 @@ const Encode = () => {
     if (succeeded > 0) {
       notify.success(t(successKey, { count: succeeded }))
     }
-    await runRefresh()
+    await forceRefresh()
   }
 
   const resumeAllPaused = () =>
@@ -1097,7 +1203,7 @@ const Encode = () => {
       resp,
       () => {
         notify.success(t("manage.encode_admin.retried"))
-        void runRefresh()
+        void forceRefresh()
       },
       (message) => {
         notify.error(`${t("manage.encode_admin.retry_failed")}: ${message}`)
@@ -1127,13 +1233,22 @@ const Encode = () => {
           }
           return next
         })
-        void runRefresh()
+        void forceRefresh()
       },
       () => notify.error(t("manage.encode_admin.delete_failed")),
     )
   }
 
+  const confirmDeleteJobs = (ids: string[], message: string) => {
+    if (ids.length === 0) return
+    if (!window.confirm(message)) return
+    void deleteJobs(ids)
+  }
+
   const onClearFinished = async () => {
+    if (!window.confirm(t("manage.encode_admin.confirm_clear_finished"))) {
+      return
+    }
     const resp = await clearFinished()
     handleResp(
       resp,
@@ -1141,7 +1256,7 @@ const Encode = () => {
         notify.success(
           t("manage.encode_admin.cleared", { count: data?.deleted ?? 0 }),
         )
-        void runRefresh()
+        void forceRefresh()
       },
       () => notify.error(t("manage.encode_admin.delete_failed")),
     )
@@ -1378,13 +1493,23 @@ const Encode = () => {
                   colorScheme="danger"
                   loading={bulkLoading()}
                   disabled={bulkLoading() || selectedActiveIds().length === 0}
-                  onClick={() =>
+                  onClick={() => {
+                    const ids = selectedActiveIds()
+                    if (
+                      !window.confirm(
+                        t("manage.encode_admin.confirm_cancel_selected", {
+                          count: ids.length,
+                        }),
+                      )
+                    ) {
+                      return
+                    }
                     void runBulk(
-                      selectedActiveIds(),
+                      ids,
                       cancelJob,
                       "manage.encode_admin.bulk_cancelled",
                     )
-                  }
+                  }}
                 >
                   {t("manage.encode_admin.cancel_selected")}
                 </Button>
@@ -1402,8 +1527,8 @@ const Encode = () => {
               <Button
                 size="sm"
                 colorScheme="accent"
-                loading={!!loading()}
-                onClick={() => void runRefresh()}
+                loading={loading()}
+                onClick={() => void forceRefresh()}
               >
                 {t("manage.encode_admin.refresh")}
               </Button>
@@ -1482,15 +1607,29 @@ const Encode = () => {
 
         <FinishedJobsSection
           jobs={finishedJobs}
+          total={finishedTotal}
+          page={finishedPage}
+          onPageChange={changeFinishedPage}
+          filterValue={finishedFilter}
+          onFilterChange={changeFinishedFilter}
           selected={selected}
           expanded={expanded}
           onToggleSelected={toggleSelected}
           onToggleExpanded={toggleExpanded}
-          onRefresh={() => void runRefresh()}
-          refreshLoading={() => !!loading()}
-          onDeleteSelected={(ids) => void deleteJobs(ids)}
+          onRefresh={() => void forceRefresh()}
+          refreshLoading={() => loading()}
+          onDeleteSelected={(ids) =>
+            confirmDeleteJobs(
+              ids,
+              t("manage.encode_admin.confirm_delete_selected", {
+                count: ids.length,
+              }),
+            )
+          }
           deleteSelectedLoading={() => !!deleteLoading()}
-          onDeleteOne={(id) => void deleteJobs([id])}
+          onDeleteOne={(id) =>
+            confirmDeleteJobs([id], t("manage.encode_admin.confirm_delete_job"))
+          }
           deleteLoading={() => !!deleteLoading()}
           onRetryOne={(id) => void retryOne(id)}
           retryLoading={() => !!retryLoading()}

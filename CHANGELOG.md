@@ -8,6 +8,30 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Fixed
 
+- **Temuan smoke test encode E2E (BUG-01..08 + performance/UX)** — Save watcher
+  kini mempertahankan field profile lanjutan yang tidak tampil di form (server
+  snapshot + merge), status server dipisah dari draft form sehingga poll/Scan
+  now/Retry/Delete/Clear tidak menimpa edit belum disimpan, `Save` memuat ulang
+  daftar item, dan poller watcher adaptif (3 dtk aktif/auto, 15 dtk idle/auto
+  off) dengan indikator “Unsaved changes”. Encode Jobs memakai endpoint
+  `scope=active`/`scope=finished` dengan pagination dan pencarian server,
+  refresh single-flight/coalesced dengan reset timer, konfirmasi untuk aksi
+  destruktif (Delete job/item, Delete selected, Clear finished, Cancel
+  selected), kartu menampilkan error code dengan detail lengkap saat expand,
+  batch submit berlabel “Queued” + tombol Jobs, retry item watcher menampilkan
+  toast “Ready for retry”, dan default locale diubah ke `en` (`LOCALE_VERSION` 4) dengan fallback tanpa `console.error`. Implementasi:
+  `src/pages/manage/tasks/{Encode.tsx,EncodeBatch.tsx}`,
+  `src/utils/{encodeWatcher.ts,encodeJobs.ts}`, `src/app/{i18n.ts,locale.ts}`,
+  `src/lang/en/{manage.json,settings.json}`, `package.json`, beserta test
+  helper baru.
+
+- **Stabilisasi hasil smoke VM `agent-1`** — `EncodeBatch` menunggu
+  `loadWatcher()` selesai sebelum memulai poller (`runTick`) agar respons load
+  penuh tidak dibatalkan token sequence refresh, sehingga form kembali memuat
+  konfigurasi watcher tersimpan; `SwitchLanguage` tidak lagi memaksa locale
+  `id` saat belum ada preferensi sehingga default `en` (`LOCALE_VERSION=4`)
+  benar-benar aktif. Diverifikasi dengan smoke browser ulang di VM.
+
 - **Tugas aktif tampil paling atas secara konsisten di semua halaman task** —
   urutan kini memakai rank status bersama (`sortActiveTasks` /
   `sortActiveMediaJobs` / `orderActiveEncodeJobIds` di `src/utils/taskOrder.ts`
