@@ -8,6 +8,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/), bahasa Indones
 
 ### Fixed
 
+- **Kegagalan chunk tidak lagi menampilkan `TypeError` mentah + preview video tidak bergantung pada decoder opsional** — handler `vite:preloadError` tetap reload otomatis sekali per 10 detik (`shouldReloadChunkError`), dan bila kegagalan berulang dalam jendela tersebut ErrorBoundary menampilkan pesan jelas + tombol **Retry** untuk error dynamic import/chunk (`isChunkLoadError`). `src/pages/home/previews/video.tsx` tidak lagi mengimpor statis `artplayer-proxy-mediabunny`, `AudioPatch`, `Prefetcher`, maupun `@mediabunny/ac3`; modul mediabunny di-import dinamis hanya saat mode `full`/`audio_only` (dengan fallback ke pemutaran native bila decoder gagal dimuat), sehingga mode default `disabled` tidak lagi memuat chunk decoder 1,9 MB. Implementasi: `src/app/chunkError.ts`, `src/app/chunkError.test.ts`, `src/main.tsx`, `src/app/index.tsx`, `src/pages/home/previews/video.tsx`, `src/lang/en/home.json`, `package.json`.
+
 - **Temuan smoke test encode E2E (BUG-01..08 + performance/UX)** — Save watcher
   kini mempertahankan field profile lanjutan yang tidak tampil di form (server
   snapshot + merge), status server dipisah dari draft form sehingga poll/Scan

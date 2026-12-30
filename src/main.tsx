@@ -3,6 +3,7 @@ import { Router } from "@solidjs/router"
 import { render } from "solid-js/web"
 
 import { Index } from "./app"
+import { shouldReloadChunkError } from "./app/chunkError"
 
 declare global {
   interface Window {
@@ -18,9 +19,10 @@ declare module "solid-js" {
 }
 
 window.addEventListener("vite:preloadError", () => {
+  const now = Date.now()
   const last = Number(sessionStorage.getItem("__chunk_reload_at") || 0)
-  if (!last || Date.now() - last > 10000) {
-    sessionStorage.setItem("__chunk_reload_at", String(Date.now()))
+  if (shouldReloadChunkError(now, last)) {
+    sessionStorage.setItem("__chunk_reload_at", String(now))
     window.location.reload()
   }
 })

@@ -8,9 +8,6 @@ import Artplayer from "artplayer"
 import { type Option } from "artplayer/types/option"
 import { type Setting } from "artplayer/types/setting"
 import { type Events } from "artplayer/types/events"
-import artplayerProxyMediabunny from "~/components/artplayer-proxy-mediabunny"
-import { attachMediabunnyAudio } from "~/components/artplayer-proxy-mediabunny/AudioPatch"
-import { prefetchVideoChunks } from "~/components/artplayer-proxy-mediabunny/Prefetcher"
 import artplayerPluginDanmuku from "artplayer-plugin-danmuku"
 
 // MediaBunny 播放器模式：三档选择
@@ -41,15 +38,25 @@ import { AutoHeightPlugin, VideoBox } from "./video_box"
 import { ArtPlayerIconsSubtitle } from "~/components/icons"
 import { useNavigate } from "@solidjs/router"
 import "./artplayer.css"
-import { registerAc3Decoder } from "@mediabunny/ac3"
 import { requestTranscodePlay } from "~/utils/media_api"
 import { useT } from "~/hooks"
-// AC3 解码器改为按需注册：模块 import 期不产生任何副作用
+// AC3 解码器 dan seluruh modul mediabunny di-import dinamis hanya saat mode
+// mediabunny aktif, sehingga mode native (default) tidak bergantung pada chunk
+// decoder opsional yang besar.
 let ac3Registered = false
-function ensureAc3Decoder() {
+async function ensureAc3Decoder() {
   if (ac3Registered || !isMediaBunnyEnabled()) return
   ac3Registered = true
-  registerAc3Decoder()
+  try {
+    const { registerAc3Decoder } = await import("@mediabunny/ac3")
+    registerAc3Decoder()
+  } catch (e) {
+    ac3Registered = false
+    console.warn(
+      "[mediabunny] failed to load AC3 decoder; continuing without it",
+      e,
+    )
+  }
 }
 
 const Preview = () => {
@@ -137,9 +144,6 @@ const Preview = () => {
     quality: [],
     // highlight: [],
     plugins: [AutoHeightPlugin],
-    ...(getMediaBunnyMode() === "full"
-      ? { proxy: artplayerProxyMediabunny() }
-      : {}),
     whitelist: [],
     settings: [],
     // subtitle:{}
@@ -407,22 +411,58 @@ const Preview = () => {
     // 此时再创建实例就没有人会销毁它，必须放弃初始化。
     if (disposed) return
 
-    // 预下载视频文件的前几个区块（仅直链模式，转码模式由 HLS.js 管理）
-    if (!useTranscode && objStore.raw_url) {
-      void prefetchVideoChunks(objStore.raw_url, {
-        byteRange: 8 * 1024 * 1024,
-        timeoutMs: 3000,
-      })
+    const rawUrl = objStore.raw_url
+    const mediaBunnyMode = getMediaBunnyMode()
+    const mediaBunnyEnabled = mediaBunnyMode !== "disabled"
+
+    // 预下载视频文件的前几个区块（仅直链模式 + mediabunny aktif）
+    if (!useTranscode && mediaBunnyEnabled && rawUrl) {
+      void (async () => {
+        try {
+          const { prefetchVideoChunks } =
+            await import("~/components/artplayer-proxy-mediabunny/Prefetcher")
+          if (disposed) return
+          await prefetchVideoChunks(rawUrl, {
+            byteRange: 8 * 1024 * 1024,
+            timeoutMs: 3000,
+          })
+        } catch (e) {
+          console.warn("[mediabunny] failed to prefetch video chunks", e)
+        }
+      })()
     }
-    ensureAc3Decoder()
+
+    await ensureAc3Decoder()
+    if (disposed) return
+
+    if (!useTranscode && mediaBunnyMode === "full") {
+      try {
+        const { default: artplayerProxyMediabunny } =
+          await import("~/components/artplayer-proxy-mediabunny")
+        if (disposed) return
+        option.proxy = artplayerProxyMediabunny()
+      } catch (e) {
+        console.warn(
+          "[mediabunny] failed to load full player proxy; falling back to native playback",
+          e,
+        )
+      }
+    }
+    if (disposed) return
+
     player = new Artplayer(option)
     // "仅音频"模式：原生 <video> 解码视频，mediabunny 只提供音轨（仅直链模式）
-    if (
-      !useTranscode &&
-      getMediaBunnyMode() === "audio_only" &&
-      objStore.raw_url
-    ) {
-      attachMediabunnyAudio(player, objStore.raw_url)
+    if (!useTranscode && mediaBunnyMode === "audio_only" && rawUrl) {
+      try {
+        const { attachMediabunnyAudio } =
+          await import("~/components/artplayer-proxy-mediabunny/AudioPatch")
+        if (!disposed) attachMediabunnyAudio(player, rawUrl)
+      } catch (e) {
+        console.warn(
+          "[mediabunny] failed to load audio patch; continuing with native playback",
+          e,
+        )
+      }
     }
     // 注意每个分支都要 break：旧代码缺少 break 导致 true 一路穿透并被重置为 false
     const auto_fullscreen = searchParams["auto_fullscreen"] === "true"

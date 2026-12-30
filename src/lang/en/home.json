@@ -413,6 +413,8 @@
       "file": "File"
     }
   },
+  "chunk_load_failed": "Failed to load part of the application. Check your connection and try again.",
+  "chunk_load_retry": "Retry",
   "fetching_settings_failed": "Failed fetching settings: ",
   "get_current_user_failed": "Failed get current user: ",
   "Loading storage, please wait": "Loading storage, please wait",
