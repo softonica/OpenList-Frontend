@@ -1,9 +1,27 @@
 export const CHUNK_RELOAD_WINDOW_MS = 10000
 
+let optionalChunkImports = 0
+
+export function isOptionalChunkImportActive(): boolean {
+  return optionalChunkImports > 0
+}
+
+export async function withOptionalChunkImport<T>(
+  loader: () => Promise<T>,
+): Promise<T> {
+  optionalChunkImports++
+  try {
+    return await loader()
+  } finally {
+    optionalChunkImports--
+  }
+}
+
 export function shouldReloadChunkError(
   now: number,
   lastReloadAt: number,
 ): boolean {
+  if (isOptionalChunkImportActive()) return false
   return !lastReloadAt || now - lastReloadAt >= CHUNK_RELOAD_WINDOW_MS
 }
 

@@ -4,6 +4,8 @@ import { Dynamic } from "solid-js/web"
 import { Error, FullLoading, SelectWrapper } from "~/components"
 import { objStore } from "~/store"
 import { useRouter } from "~/hooks"
+import { ChunkErrorFallback } from "~/app/ChunkErrorFallback"
+import { isChunkLoadError } from "~/app/chunkError"
 import { Download } from "../previews/download"
 import { OpenWith } from "./open-with"
 import { DetailSidebar } from "./DetailSidebar"
@@ -48,7 +50,15 @@ const File = () => {
             />
             <OpenWith />
           </HStack>
-          <ErrorBoundary fallback={(err) => <Error msg={String(err)} />}>
+          <ErrorBoundary
+            fallback={(err) =>
+              isChunkLoadError(err) ? (
+                <ChunkErrorFallback />
+              ) : (
+                <Error msg={String(err)} />
+              )
+            }
+          >
             <Suspense fallback={<FullLoading />}>
               <Dynamic component={cur()?.component} />
             </Suspense>

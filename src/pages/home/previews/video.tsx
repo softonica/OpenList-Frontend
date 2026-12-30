@@ -40,6 +40,7 @@ import { useNavigate } from "@solidjs/router"
 import "./artplayer.css"
 import { requestTranscodePlay } from "~/utils/media_api"
 import { useT } from "~/hooks"
+import { withOptionalChunkImport } from "~/app/chunkError"
 // AC3 解码器 dan seluruh modul mediabunny di-import dinamis hanya saat mode
 // mediabunny aktif, sehingga mode native (default) tidak bergantung pada chunk
 // decoder opsional yang besar.
@@ -48,7 +49,9 @@ async function ensureAc3Decoder() {
   if (ac3Registered || !isMediaBunnyEnabled()) return
   ac3Registered = true
   try {
-    const { registerAc3Decoder } = await import("@mediabunny/ac3")
+    const { registerAc3Decoder } = await withOptionalChunkImport(
+      () => import("@mediabunny/ac3"),
+    )
     registerAc3Decoder()
   } catch (e) {
     ac3Registered = false
@@ -419,8 +422,9 @@ const Preview = () => {
     if (!useTranscode && mediaBunnyEnabled && rawUrl) {
       void (async () => {
         try {
-          const { prefetchVideoChunks } =
-            await import("~/components/artplayer-proxy-mediabunny/Prefetcher")
+          const { prefetchVideoChunks } = await withOptionalChunkImport(
+            () => import("~/components/artplayer-proxy-mediabunny/Prefetcher"),
+          )
           if (disposed) return
           await prefetchVideoChunks(rawUrl, {
             byteRange: 8 * 1024 * 1024,
@@ -438,7 +442,9 @@ const Preview = () => {
     if (!useTranscode && mediaBunnyMode === "full") {
       try {
         const { default: artplayerProxyMediabunny } =
-          await import("~/components/artplayer-proxy-mediabunny")
+          await withOptionalChunkImport(
+            () => import("~/components/artplayer-proxy-mediabunny"),
+          )
         if (disposed) return
         option.proxy = artplayerProxyMediabunny()
       } catch (e) {
@@ -450,16 +456,33 @@ const Preview = () => {
     }
     if (disposed) return
 
-    player = new Artplayer(option)
-    // "仅音频"模式：原生 <video> 解码视频，mediabunny 只提供音轨（仅直链模式）
+    // Muat AudioPatch sebelum membuat player agar tidak ada await di antara
+    // konstruksi Artplayer dan pendaftaran handler event (ready/ended/error).
+    let attachAudioPatch: ((art: Artplayer, src: string) => unknown) | undefined
     if (!useTranscode && mediaBunnyMode === "audio_only" && rawUrl) {
       try {
-        const { attachMediabunnyAudio } =
-          await import("~/components/artplayer-proxy-mediabunny/AudioPatch")
-        if (!disposed) attachMediabunnyAudio(player, rawUrl)
+        const { attachMediabunnyAudio } = await withOptionalChunkImport(
+          () => import("~/components/artplayer-proxy-mediabunny/AudioPatch"),
+        )
+        if (disposed) return
+        attachAudioPatch = attachMediabunnyAudio
       } catch (e) {
         console.warn(
           "[mediabunny] failed to load audio patch; continuing with native playback",
+          e,
+        )
+      }
+    }
+    if (disposed) return
+
+    player = new Artplayer(option)
+    // "仅音频"模式：原生 <video> 解码视频，mediabunny 只提供音轨（仅直链模式）
+    if (attachAudioPatch && rawUrl) {
+      try {
+        attachAudioPatch(player, rawUrl)
+      } catch (e) {
+        console.warn(
+          "[mediabunny] failed to attach audio patch; continuing with native playback",
           e,
         )
       }
