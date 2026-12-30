@@ -24,9 +24,7 @@ import { SelectWrapper, FolderChooseInput, HashMatrixTable } from "~/components"
 import { useFetch, usePath, useRouter, useT } from "~/hooks"
 import {
   offlineDownload,
-  fsGet,
   torrentParse,
-  torrentRapidUpload,
   seedCapabilities,
   seedGenerate,
   bus,
@@ -913,91 +911,6 @@ export const OfflineDownloadEnhanced = () => {
 
   // 保存路径
   const [savePath, setSavePath] = createSignal("")
-  const [savePathProvider, setSavePathProvider] = createSignal("")
-  const savePathProviderCache = new Map<string, string>()
-  let savePathProviderTimer: ReturnType<typeof setTimeout> | undefined
-
-  let savePathProviderRequestSeq = 0
-  const clearSavePathProviderTimer = () => {
-    if (savePathProviderTimer) {
-      clearTimeout(savePathProviderTimer)
-      savePathProviderTimer = undefined
-    }
-  }
-
-  const updateSavePathProvider = (path: string) => {
-    const normalizedPath = path.trim()
-    clearSavePathProviderTimer()
-    if (!normalizedPath) {
-      setSavePathProvider("")
-      return
-    }
-
-    const cachedProvider = savePathProviderCache.get(normalizedPath)
-    if (cachedProvider !== undefined) {
-      setSavePathProvider(cachedProvider)
-      return
-    }
-
-    // Clear stale provider immediately to avoid using previous path's provider.
-    setSavePathProvider("")
-    const requestSeq = ++savePathProviderRequestSeq
-    savePathProviderTimer = setTimeout(async () => {
-      try {
-        const resp = await fsGet(normalizedPath)
-        if (requestSeq !== savePathProviderRequestSeq) {
-          return
-        }
-        if (resp.code === 200) {
-          const provider = resp.data.provider || ""
-          savePathProviderCache.set(normalizedPath, provider)
-          setSavePathProvider(provider)
-        } else {
-          setSavePathProvider("")
-        }
-      } catch {
-        if (requestSeq === savePathProviderRequestSeq) {
-          setSavePathProvider("")
-        }
-      }
-    }, 250)
-  }
-
-  // 秒传状态
-  const [rapidUploading, setRapidUploading] = createSignal(false)
-  const [rapidUploadResult, setRapidUploadResult] = createSignal<string>("")
-  // 秒传失败后允许回退到普通离线下载
-  const [casRapidUploadFailed, setCasRapidUploadFailed] =
-    createSignal<boolean>(false)
-
-  // 检测输入中是否包含 ed2k 链接
-  const hasEd2kLinks = createMemo(() => {
-    return linkValue()
-      .split("\n")
-      .some((line) => line.trim().toLowerCase().startsWith("ed2k://"))
-  })
-
-  // 当有 CAS 信息且秒传尚未失败时，默认使用天翼云秒传（不需要 aria2）
-  const shouldUseCasRapidUpload = createMemo(() => {
-    return (
-      activeTab() === "torrent" &&
-      !!torrentInfo()?.has_cas &&
-      savePathProvider() === "189CloudPC" &&
-      !casRapidUploadFailed()
-    )
-  })
-
-  // 仅在 BT 且包含 CAS 信息时才查询目标路径 provider，减少无效请求。
-  createEffect(() => {
-    const shouldCheckProvider =
-      activeTab() === "torrent" && !!torrentInfo()?.has_cas
-    if (!shouldCheckProvider) {
-      clearSavePathProviderTimer()
-      setSavePathProvider("")
-      return
-    }
-    updateSavePathProvider(savePath())
-  })
 
   // 检测输入中是否包含磁力链
   const hasMagnetLinks = createMemo(() => {
@@ -1006,9 +919,9 @@ export const OfflineDownloadEnhanced = () => {
       .some((line) => line.trim().toLowerCase().startsWith("magnet:?"))
   })
 
-  // 是否应该禁用 SimpleHttp（BT种子/磁力链/ed2k 场景不支持）
+  // 是否应该禁用 SimpleHttp（BT种子/磁力链场景不支持）
   const shouldDisableSimpleHttp = createMemo(() => {
-    return activeTab() === "torrent" || hasEd2kLinks() || hasMagnetLinks()
+    return activeTab() === "torrent" || hasMagnetLinks()
   })
 
   // 可用的工具列表（根据场景过滤）
@@ -1068,63 +981,18 @@ export const OfflineDownloadEnhanced = () => {
     bus.off("torrent_parsed", torrentHandler)
   })
 
-  // 生成 CAS 文件并下载（纯前端）
-  const handleGenerateCASFile = () => {
-    const info = torrentInfo()
-    if (!info?.has_cas || !info.cas) return
-    try {
-      const casJson = JSON.stringify({
-        md5: info.cas.file_md5,
-        name: info.name,
-        size: info.total_size,
-        sliceMd5: info.cas.slice_md5,
-      })
-      const casContent = btoa(casJson)
-      const blob = new Blob([casContent], { type: "text/plain;charset=utf-8" })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement("a")
-      a.href = url
-      a.download = `${info.name}.cas`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-      notificationService.show({
-        status: "success",
-        title: t("home.toolbar.offline_download_enhanced.cas_file_generated"),
-      })
-    } catch (err) {
-      notificationService.show({
-        status: "danger",
-        title: t(
-          "home.toolbar.offline_download_enhanced.cas_file_generate_failed",
-        ),
-        description: String(err),
-      })
-    }
-  }
-
   // 重置状态
   const resetState = () => {
-    clearSavePathProviderTimer()
-    savePathProviderRequestSeq += 1
     setLinkValue("")
     setTorrentInfo(null)
     setTorrentData("")
     setSelectedFiles([])
-    setSavePathProvider("")
-    setRapidUploadResult("")
-    setCasRapidUploadFailed(false)
   }
 
   const handleClose = () => {
     resetState()
     onClose()
   }
-
-  onCleanup(() => {
-    clearSavePathProviderTimer()
-  })
 
   // 处理 torrent 文件拖拽/选择
   const handleTorrentFile = async (file: File) => {
@@ -1229,51 +1097,7 @@ export const OfflineDownloadEnhanced = () => {
 
     setBtLoading(true)
     try {
-      // 有 CAS 信息且秒传尚未失败时，默认直接走天翼云秒传
-      if (shouldUseCasRapidUpload()) {
-        setRapidUploading(true)
-        try {
-          const resp = await torrentRapidUpload(torrentData(), savePath())
-          if (resp.code === 200) {
-            setRapidUploadResult("success")
-            notificationService.show({
-              status: "success",
-              title: t(
-                "home.toolbar.offline_download_enhanced.rapid_upload_success",
-              ),
-              description: resp.data.file_name,
-            })
-            handleClose()
-            return
-          } else {
-            // 秒传失败，标记允许回退到普通离线下载
-            setCasRapidUploadFailed(true)
-            notificationService.show({
-              status: "warning",
-              title: t(
-                "home.toolbar.offline_download_enhanced.cas_rapid_upload_failed",
-              ),
-              description: resp.message,
-            })
-          }
-        } catch (err) {
-          // 秒传异常，标记允许回退到普通离线下载
-          setCasRapidUploadFailed(true)
-          notificationService.show({
-            status: "danger",
-            title: t(
-              "home.toolbar.offline_download_enhanced.cas_rapid_upload_failed",
-            ),
-            description: String(err),
-          })
-        } finally {
-          setRapidUploading(false)
-        }
-        // 秒传失败后返回，让用户选择是否继续普通离线下载
-        return
-      }
-
-      // 无 CAS 信息或秒传失败后，走正常离线下载流程
+      // 正常离线下载流程
       // SimpleHttp 不支持磁力链/BT 下载
       if (tool() === "SimpleHttp") {
         notificationService.show({
@@ -1416,13 +1240,6 @@ export const OfflineDownloadEnhanced = () => {
                       </HStack>
                     </VStack>
                     <HStack spacing="$2">
-                      <Show when={torrentInfo()!.has_cas}>
-                        <Badge colorScheme="success">
-                          {t(
-                            "home.toolbar.offline_download_enhanced.cas_supported",
-                          )}
-                        </Badge>
-                      </Show>
                       <Button
                         size="xs"
                         variant="outline"
@@ -1467,153 +1284,64 @@ export const OfflineDownloadEnhanced = () => {
               />
             </Box>
 
-            {/* 下载工具选择（CAS 秒传模式下隐藏） */}
-            <Show when={!shouldUseCasRapidUpload()}>
-              <Box>
-                <Text fontSize="$sm" mb="$1" fontWeight="$medium">
-                  {t("home.toolbar.offline_download_enhanced.download_tool")}
-                </Text>
-                <SelectWrapper
-                  value={
-                    shouldDisableSimpleHttp() && tool() === "SimpleHttp"
-                      ? availableTools()[0] || ""
-                      : tool()
+            {/* 下载工具选择 */}
+            <Box>
+              <Text fontSize="$sm" mb="$1" fontWeight="$medium">
+                {t("home.toolbar.offline_download_enhanced.download_tool")}
+              </Text>
+              <SelectWrapper
+                value={
+                  shouldDisableSimpleHttp() && tool() === "SimpleHttp"
+                    ? availableTools()[0] || ""
+                    : tool()
+                }
+                onChange={(v) => {
+                  if (
+                    v !== "SimpleHttp" &&
+                    deletePolicy() === "upload_download_stream"
+                  ) {
+                    setDeletePolicy("delete_on_upload_succeed")
                   }
-                  onChange={(v) => {
-                    if (
-                      v !== "SimpleHttp" &&
-                      deletePolicy() === "upload_download_stream"
-                    ) {
-                      setDeletePolicy("delete_on_upload_succeed")
-                    }
-                    setTool(v)
-                  }}
-                  options={availableTools().map((t) => ({
-                    value: t,
-                    label: t,
+                  setTool(v)
+                }}
+                options={availableTools().map((t) => ({
+                  value: t,
+                  label: t,
+                }))}
+              />
+              <Show
+                when={
+                  shouldDisableSimpleHttp() && tools().includes("SimpleHttp")
+                }
+              >
+                <Text fontSize="$xs" color="$neutral9" mt="$1">
+                  {t(
+                    "home.toolbar.offline_download_enhanced.simplehttp_not_supported",
+                  )}
+                </Text>
+              </Show>
+            </Box>
+
+            {/* 删除策略 */}
+            <Box>
+              <Text fontSize="$sm" mb="$1" fontWeight="$medium">
+                {t("home.toolbar.offline_download_enhanced.delete_policy")}
+              </Text>
+              <SelectWrapper
+                value={deletePolicy()}
+                onChange={(v) => setDeletePolicy(v as DeletePolicy)}
+                options={deletePolicies
+                  .filter((policy) =>
+                    policy === "upload_download_stream"
+                      ? tool() === "SimpleHttp"
+                      : true,
+                  )
+                  .map((policy) => ({
+                    value: policy,
+                    label: t(`home.toolbar.delete_policy.${policy}`),
                   }))}
-                />
-                <Show
-                  when={
-                    shouldDisableSimpleHttp() && tools().includes("SimpleHttp")
-                  }
-                >
-                  <Text fontSize="$xs" color="$neutral9" mt="$1">
-                    {t(
-                      "home.toolbar.offline_download_enhanced.simplehttp_not_supported",
-                    )}
-                  </Text>
-                </Show>
-              </Box>
-
-              {/* 删除策略 */}
-              <Box>
-                <Text fontSize="$sm" mb="$1" fontWeight="$medium">
-                  {t("home.toolbar.offline_download_enhanced.delete_policy")}
-                </Text>
-                <SelectWrapper
-                  value={deletePolicy()}
-                  onChange={(v) => setDeletePolicy(v as DeletePolicy)}
-                  options={deletePolicies
-                    .filter((policy) =>
-                      policy === "upload_download_stream"
-                        ? tool() === "SimpleHttp"
-                        : true,
-                    )
-                    .map((policy) => ({
-                      value: policy,
-                      label: t(`home.toolbar.delete_policy.${policy}`),
-                    }))}
-                />
-              </Box>
-            </Show>
-
-            {/* CAS 秒传提示 */}
-            <Show when={shouldUseCasRapidUpload()}>
-              <Box
-                p="$2"
-                bg="$success3"
-                borderRadius="$sm"
-                border="1px solid $success7"
-              >
-                <Text fontSize="$sm" color="$success11">
-                  {t(
-                    "home.toolbar.offline_download_enhanced.cas_rapid_upload_mode",
-                  )}
-                </Text>
-              </Box>
-              {/* 生成 CAS 文件按钮 */}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleGenerateCASFile}
-              >
-                {t("home.toolbar.offline_download_enhanced.generate_cas_file")}
-              </Button>
-            </Show>
-
-            {/* CAS 秒传失败后，提示用户可继续普通离线下载 */}
-            <Show
-              when={
-                activeTab() === "torrent" &&
-                torrentInfo()?.has_cas &&
-                casRapidUploadFailed()
-              }
-            >
-              <Box
-                p="$2"
-                bg="$warning3"
-                borderRadius="$sm"
-                border="1px solid $warning7"
-              >
-                <Text fontSize="$sm" color="$warning11">
-                  {t(
-                    "home.toolbar.offline_download_enhanced.cas_failed_fallback_hint",
-                  )}
-                </Text>
-              </Box>
-            </Show>
-
-            <Show
-              when={
-                activeTab() === "torrent" &&
-                torrentInfo() &&
-                !torrentInfo()!.has_cas
-              }
-            >
-              <Box
-                p="$2"
-                bg="$warning3"
-                borderRadius="$sm"
-                border="1px solid $warning7"
-              >
-                <Text fontSize="$sm" color="$warning11">
-                  {t("home.toolbar.offline_download_enhanced.no_cas_hint")}
-                </Text>
-              </Box>
-            </Show>
-
-            {/* ed2k 链接工具提示 */}
-            <Show
-              when={
-                activeTab() === "link" &&
-                hasEd2kLinks() &&
-                (tool() === "aria2" ||
-                  tool() === "SimpleHttp" ||
-                  tool() === "qBittorrent")
-              }
-            >
-              <Box
-                p="$2"
-                bg="$warning3"
-                borderRadius="$sm"
-                border="1px solid $warning7"
-              >
-                <Text fontSize="$sm" color="$warning11">
-                  {t("home.toolbar.offline_download_enhanced.ed2k_tool_hint")}
-                </Text>
-              </Box>
-            </Show>
+              />
+            </Box>
           </VStack>
         </ModalBody>
 
@@ -1632,20 +1360,11 @@ export const OfflineDownloadEnhanced = () => {
           </Show>
           <Show when={activeTab() === "torrent"}>
             <Button
-              loading={btLoading() || rapidUploading()}
+              loading={btLoading()}
               onClick={handleBtSubmit}
               disabled={!torrentInfo()}
             >
-              <Show
-                when={shouldUseCasRapidUpload() && !rapidUploading()}
-                fallback={t(
-                  "home.toolbar.offline_download_enhanced.start_download",
-                )}
-              >
-                {t(
-                  "home.toolbar.offline_download_enhanced.rapid_upload_and_download",
-                )}
-              </Show>
+              {t("home.toolbar.offline_download_enhanced.start_download")}
             </Button>
           </Show>
         </ModalFooter>
