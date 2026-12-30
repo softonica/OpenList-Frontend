@@ -6,10 +6,10 @@ import { createRoot, onCleanup, onMount } from "solid-js"
 import { useLink, useRouter, useTitle } from "~/hooks"
 import { getMainColor, getSetting, getSettingBool, objStore } from "~/store"
 import { ObjType, StoreObj } from "~/types"
-import { baseName, fsGet } from "~/utils"
+import { baseName } from "~/utils"
 
 const Preview = () => {
-  const { proxyLink, rawLink, previewPage } = useLink()
+  const { proxyLink, rawLink } = useLink()
   const { searchParams } = useRouter()
   let audios = objStore.objs.filter((obj) => obj.type === ObjType.AUDIO)
   if (audios.length === 0 || searchParams["from"] === "search") {
@@ -52,13 +52,6 @@ const Preview = () => {
       cover: cover,
       lrc: lrc,
     }
-    if (objStore.provider === "NeteaseMusic") {
-      const matched = obj.name.match(/((.+)\s-\s)?(.+)\.(mp3|flac)/)
-      audio.artist = matched?.[2] || "Unknown"
-      audio.name = matched?.[3] || obj.name
-      const lrcURL = new URL(previewPage(obj).replace(/\.(mp3|flac)/, ".lrc"))
-      audio.lrc = decodeURIComponent(lrcURL.pathname)
-    }
     return audio
   }
   // One disposable root owning the current track's title registration. It is
@@ -81,7 +74,7 @@ const Preview = () => {
       volume: 1.0,
       mutex: true,
       listFolded: false,
-      lrcType: objStore.provider === "NeteaseMusic" ? 1 : 3,
+      lrcType: 3,
       audio: audios.map(objToAudio),
     })
 
@@ -94,21 +87,6 @@ const Preview = () => {
       ap.lrc.update = _update
     }
 
-    if (objStore.provider === "NeteaseMusic") {
-      ap.on("loadstart", () => {
-        const i = ap.list.index
-        if (!ap.list.audios[i].lrc) return
-        const lrcURL = ap.list.audios[i].lrc
-        fsGet(lrcURL).then((resp) => {
-          ap.lrc.async = true
-          ap.lrc.parsed[i] = undefined
-          ap.list.audios[i].lrc = resp.data.raw_url
-          ap.lrc.switch(i) // fetch lrc into `parsed`
-          ap.list.audios[i].lrc = ""
-          ap.lrc.async = false
-        })
-      })
-    }
     const curIndex = audios.findIndex((obj) => obj.name === objStore.obj.name)
     if (curIndex !== -1) {
       ap.list.switch(curIndex)
