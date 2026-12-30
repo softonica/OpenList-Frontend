@@ -41,7 +41,6 @@
     "names": {
       "download": "Direct Download",
       "html": "HTML Render",
-      "aliyun_video": "Aliyun Video Player",
       "markdown": "Markdown Render",
       "flash": "Flash Player",
       "markdown_with_word_wrap": "Markdown Render (with word wrap)",
@@ -115,8 +114,8 @@
     "offline_download_enhanced": {
       "tab_link": "Link Download",
       "tab_bt": "BT Download",
-      "link_placeholder": "Enter download links, one per line\nSupports: HTTP/HTTPS, magnet:?, ed2k://",
-      "link_tips": "Supports HTTP/HTTPS URLs, magnet links, and ed2k links. One link per line.",
+      "link_placeholder": "Enter download links, one per line\nSupports: HTTP/HTTPS, magnet:?",
+      "link_tips": "Supports HTTP/HTTPS URLs and magnet links. One link per line.",
       "drop_torrent": "Drop .torrent file here",
       "click_to_select": "Or click to select a .torrent file",
       "parsing": "Parsing torrent file...",
@@ -128,6 +127,7 @@
       "download_tool": "Download Tool",
       "delete_policy": "Delete Policy",
       "start_download": "Start Download",
+      "cas_supported": "CAS Rapid Upload",
       "reselect": "Reselect",
       "simplehttp_not_supported": "SimpleHttp does not support BT/magnet downloads. Please select aria2 or another tool.",
       "file_selection_hint": "Note: The torrent file list is for reference only. Partial file selection is not yet supported — all files in the torrent will be downloaded."

@@ -11,7 +11,6 @@ import {
   PPageResp,
   TorrentInfo,
   TorrentUploadParseResult,
-  TorrentRapidUploadResult,
   SeedCapabilities,
   SeedSaveCapabilities,
   SeedFormat,
@@ -316,13 +315,6 @@ export const torrentUploadParse = (
   const formData = new FormData()
   formData.append("torrent", file)
   return r.post("/fs/torrent/upload_parse", formData)
-}
-
-export const torrentRapidUpload = (
-  torrent_data: string,
-  path: string,
-): PResp<TorrentRapidUploadResult> => {
-  return r.post("/fs/torrent/rapid_upload", { torrent_data, path })
 }
 
 // Transfer seed APIs. All seed payloads are base64 encoded.

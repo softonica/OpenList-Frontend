@@ -256,9 +256,3 @@ export interface TorrentUploadParseResult {
   info: TorrentInfo
   torrent_data: string
 }
-
-export interface TorrentRapidUploadResult {
-  message: string
-  file_name: string
-  file_size: number
-}
